@@ -11,26 +11,41 @@ import com.mediadeck.app.data.gallery.GalleryItem
 import com.mediadeck.app.data.movie.Movie
 import com.mediadeck.app.data.settings.AppSettings
 import com.mediadeck.app.data.settings.ScannedFolder
+import com.mediadeck.app.service.MediaScannerService
 import com.mediadeck.app.util.i18n.translate
 import com.mediadeck.app.util.media.MediaFolderIdentity
 import com.mediadeck.app.util.media.MediaUtils
+import com.mediadeck.app.util.media.VideoThumbnailHelper
 import com.mediadeck.app.util.scan.LocalScanner
 import com.mediadeck.app.util.scan.MediaProcessingEngine
 import com.mediadeck.app.util.scan.ScannerStateManager
 import com.mediadeck.app.util.smb.SmbDiscoveryManager
 import com.mediadeck.app.util.smb.SmbScanner
-import com.mediadeck.app.util.media.VideoThumbnailHelper
-import com.mediadeck.app.service.MediaScannerService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
+
 @HiltViewModel
 class ScannerViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
@@ -276,6 +291,20 @@ class ScannerViewModel @Inject constructor(
                                                         rootUrl = uri,
                                                         onItemsFound = { c, g, m ->
                                                             mapMutex.withLock { processScanResultsInternal(appContext, dedupeTracker.dedupe(Triple(c, g, m)), settings, allExistingMovies, allExistingComics, allExistingGallery, galleryByFolder, foldersModified) }
+                                                        },
+                                                        onFolderScanned = { folderCpUri, foundUris, scanCategory ->
+                                                            mapMutex.withLock {
+                                                                reconcileFolderContents(
+                                                                    context = appContext,
+                                                                    folderCpUri = folderCpUri,
+                                                                    foundUris = foundUris,
+                                                                    scanType = scanCategory,
+                                                                    existingMovies = allExistingMovies,
+                                                                    existingComics = allExistingComics,
+                                                                    existingGallery = allExistingGallery,
+                                                                    foldersModified = foldersModified,
+                                                                )
+                                                            }
                                                         }
                                                     )
                                                 } else {
@@ -390,6 +419,63 @@ class ScannerViewModel @Inject constructor(
     }
     private fun isSmbMediaUri(uri: String): Boolean =
         MediaUtils.isSmbUri(uri)
+    private suspend fun reconcileFolderContents(
+        context: Context,
+        folderCpUri: String,
+        foundUris: Set<String>,
+        scanType: String,
+        existingMovies: MutableMap<String, Movie>,
+        existingComics: MutableMap<String, Comic>,
+        existingGallery: MutableMap<String, GalleryItem>,
+        foldersModified: MutableSet<String>? = null,
+    ) {
+        val folderKeyNorm = MediaFolderIdentity.key(folderCpUri, "").trimEnd('/')
+        if (scanType == "movies" || scanType.isEmpty()) {
+            val moviesInFolder = existingMovies.values.filter {
+                val k = MediaFolderIdentity.key(it.folderUri, it.uri).trimEnd('/')
+                k == folderKeyNorm || it.uri.substringBeforeLast('/') == folderKeyNorm
+            }
+            val missingMovies = moviesInFolder.filter {
+                it.uri !in foundUris && it.uri.removeSuffix("/") !in foundUris
+            }
+            if (missingMovies.isNotEmpty()) {
+                missingMovies.forEach { movie ->
+                    repository.deleteMovie(context, movie)
+                    existingMovies.remove(movie.uri)
+                    foldersModified?.add(folderKeyNorm)
+                    android.util.Log.i("ScannerViewModel", "Reconcile SMB: Hapus film yang hilang/diganti nama: ${movie.title} (${movie.uri})")
+                }
+            }
+        }
+        if (scanType == "gallery" || scanType.isEmpty()) {
+            val galleryInFolder = existingGallery.values.filter {
+                val k = MediaFolderIdentity.key(it.folderUri, it.uri).trimEnd('/')
+                k == folderKeyNorm || it.uri.substringBeforeLast('/') == folderKeyNorm
+            }
+            val missingGallery = galleryInFolder.filter {
+                it.uri !in foundUris && it.uri.removeSuffix("/") !in foundUris
+            }
+            if (missingGallery.isNotEmpty()) {
+                repository.deleteGalleryItemsByIds(context, missingGallery.map { it.id })
+                missingGallery.forEach {
+                    existingGallery.remove(it.uri)
+                }
+                foldersModified?.add(folderKeyNorm)
+                android.util.Log.i("ScannerViewModel", "Reconcile SMB: Hapus ${missingGallery.size} galeri yang hilang/diganti nama di $folderKeyNorm")
+            }
+        }
+        if (scanType == "comics" || scanType.isEmpty()) {
+            val normFolder = folderCpUri.removeSuffix("/")
+            val smbUrlNorm = MediaUtils.getSmbUrlFromUri(folderCpUri)?.removeSuffix("/") ?: ""
+            val comic = existingComics[normFolder] ?: existingComics[smbUrlNorm]
+            if (comic != null && foundUris.isEmpty()) {
+                repository.deleteComic(context, comic)
+                existingComics.remove(normFolder)
+                existingComics.remove(smbUrlNorm)
+                android.util.Log.i("ScannerViewModel", "Reconcile SMB: Hapus komik yang hilang/dikosongkan: ${comic.title}")
+            }
+        }
+    }
     private suspend fun processScanResultsInternal(
         context: Context,
         results: Triple<List<Comic>, List<GalleryItem>, List<Movie>>,
@@ -627,6 +713,20 @@ class ScannerViewModel @Inject constructor(
                                 rootUrl = folderUriStr,
                                 onItemsFound = { c, g, m ->
                                     mapMutex.withLock { processScanResultsInternal(appContext, dedupeTracker.dedupe(Triple(c, g, m)), settings, allExistingMovies, allExistingComics, allExistingGallery, galleryByFolder, foldersModified) }
+                                },
+                                onFolderScanned = { folderCpUri, foundUris, scanCategory ->
+                                    mapMutex.withLock {
+                                        reconcileFolderContents(
+                                            context = appContext,
+                                            folderCpUri = folderCpUri,
+                                            foundUris = foundUris,
+                                            scanType = scanCategory,
+                                            existingMovies = allExistingMovies,
+                                            existingComics = allExistingComics,
+                                            existingGallery = allExistingGallery,
+                                            foldersModified = foldersModified,
+                                        )
+                                    }
                                 }
                             )
                         } else {

@@ -7,9 +7,16 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSpec
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.runBlocking
 import org.codelibs.jcifs.smb.SmbRandomAccess
-import kotlinx.coroutines.*
 import java.io.IOException
+
 @OptIn(UnstableApi::class)
 class SmbDataSource(private val context: Context) : BaseDataSource(true) {
     private var randomAccessFile: SmbRandomAccess? = null

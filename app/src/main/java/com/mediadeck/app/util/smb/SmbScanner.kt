@@ -122,6 +122,7 @@ object SmbScanner {
         knownUris: Set<String> = emptySet(),
         rootUrl: String? = null,
         onItemsFound: (suspend (List<Comic>, List<GalleryItem>, List<Movie>) -> Unit)? = null,
+        onFolderScanned: (suspend (folderCpUri: String, foundMediaUris: Set<String>, scanType: String) -> Unit)? = null,
     ): Triple<List<Comic>, List<GalleryItem>, List<Movie>> = withContext(Dispatchers.IO) {
         val comics = mutableListOf<Comic>()
         val gallery = mutableListOf<GalleryItem>()
@@ -149,11 +150,11 @@ object SmbScanner {
                     shareNameParam.ifEmpty { settings.smbShare }
                 }
                 when (scanType) {
-                    "comics" -> findComicFoldersSmb(context, rootFile, shareName, comics, settings, onProgress, checkControl, knownUris, onItemsFound = onItemsFound)
-                    "gallery" -> scanFileTreeForGallerySmb(context, rootFile, shareName, gallery, settings, onProgress, checkControl, knownUris, onItemsFound = onItemsFound)
-                    "movies" -> scanFileTreeForMoviesSmb(context, rootFile, shareName, movies, settings, onProgress, checkControl, knownUris, onItemsFound = onItemsFound)
+                    "comics" -> findComicFoldersSmb(context, rootFile, shareName, comics, settings, onProgress, checkControl, knownUris, onItemsFound = onItemsFound, onFolderScanned = onFolderScanned)
+                    "gallery" -> scanFileTreeForGallerySmb(context, rootFile, shareName, gallery, settings, onProgress, checkControl, knownUris, onItemsFound = onItemsFound, onFolderScanned = onFolderScanned)
+                    "movies" -> scanFileTreeForMoviesSmb(context, rootFile, shareName, movies, settings, onProgress, checkControl, knownUris, onItemsFound = onItemsFound, onFolderScanned = onFolderScanned)
                     else -> {
-                        scanFileTreeAllSmb(context, rootFile, shareName, comics, gallery, movies, settings, onProgress, checkControl, knownUris, onItemsFound = onItemsFound)
+                        scanFileTreeAllSmb(context, rootFile, shareName, comics, gallery, movies, settings, onProgress, checkControl, knownUris, onItemsFound = onItemsFound, onFolderScanned = onFolderScanned)
                     }
                 }
             } else {
@@ -181,6 +182,7 @@ object SmbScanner {
         checkControl: suspend () -> Unit,
         knownUris: Set<String> = emptySet(),
         onItemsFound: (suspend (List<Comic>, List<GalleryItem>, List<Movie>) -> Unit)? = null,
+        onFolderScanned: (suspend (folderCpUri: String, foundMediaUris: Set<String>, scanType: String) -> Unit)? = null,
     ) {
         checkControl()
         val folderUrlStr = dir.url.toString()
@@ -192,6 +194,8 @@ object SmbScanner {
         val regularFiles = mutableListOf<SmbFile>()
         val folderGallery = mutableListOf<GalleryItem>()
         val folderMovies = mutableListOf<Movie>()
+        val foundGalleryUris = mutableSetOf<String>()
+        val foundVideoUris = mutableSetOf<String>()
         for (file in files) {
             checkControl()
             if (file.name.startsWith("._")) continue
@@ -202,10 +206,11 @@ object SmbScanner {
                 subDirs.add(file)
             } else {
                 regularFiles.add(file)
-                if (knownUris.contains(cpUri) || knownUris.contains(fileUrlStr)) continue
                 val name = file.name
                 val ext = MediaUtils.getFileExt(name)
                 if (MediaUtils.isImageExt(ext)) {
+                    foundGalleryUris.add(cpUri)
+                    if (knownUris.contains(cpUri) || knownUris.contains(fileUrlStr)) continue
                     val parsed = LocalScanner.parseNameMetadata(name, settings)
                     val mType = MediaUtils.getMimeTypeFromExt(ext)
                     val item = GalleryItem(
@@ -227,6 +232,8 @@ object SmbScanner {
                         folderGallery.clear()
                     }
                 } else if (MediaUtils.isVideoFile(name)) {
+                    foundVideoUris.add(cpUri)
+                    if (knownUris.contains(cpUri) || knownUris.contains(fileUrlStr)) continue
                     val parsed = LocalScanner.parseNameMetadata(name, settings)
                     val movieItem = Movie(
                         title = parsed.title,
@@ -284,6 +291,11 @@ object SmbScanner {
         if (folderGallery.isNotEmpty() || folderMovies.isNotEmpty()) {
             onItemsFound?.invoke(emptyList(), folderGallery, folderMovies)
         }
+        val cpFolderUri = toContentProviderUri(folderUrlStr)
+        if (!enoughImages || isRootComicFolder) {
+            onFolderScanned?.invoke(cpFolderUri, foundGalleryUris, "gallery")
+        }
+        onFolderScanned?.invoke(cpFolderUri, foundVideoUris, "movies")
         if (subDirs.isNotEmpty()) {
             withContext(Dispatchers.IO) {
                 subDirs.chunked(6).map { batch ->
@@ -291,7 +303,7 @@ object SmbScanner {
                         batch.forEach { file ->
                             checkControl()
                             val nextFolderName = file.url.toString().toUri().lastPathSegment?.trim('/') ?: file.name.trim('/')
-                            scanFileTreeAllSmb(context, file, nextFolderName, comics, gallery, movies, settings, onProgress, checkControl, knownUris, onItemsFound)
+                            scanFileTreeAllSmb(context, file, nextFolderName, comics, gallery, movies, settings, onProgress, checkControl, knownUris, onItemsFound, onFolderScanned)
                         }
                     }
                 }.joinAll()
@@ -308,6 +320,7 @@ object SmbScanner {
         checkControl: suspend () -> Unit,
         knownUris: Set<String> = emptySet(),
         onItemsFound: (suspend (List<Comic>, List<GalleryItem>, List<Movie>) -> Unit)? = null,
+        onFolderScanned: (suspend (folderCpUri: String, foundMediaUris: Set<String>, scanType: String) -> Unit)? = null,
     ) {
         checkControl()
         val folderUrlStr = dir.url.toString()
@@ -348,6 +361,9 @@ object SmbScanner {
                     onItemsFound?.invoke(listOf(comic), emptyList(), emptyList())
                     synchronized(comics) { comics.add(comic) }
                 }
+            } else if (!isRootComicFolder) {
+                val cpFolderUri = toContentProviderUri(folderUrlStr)
+                onFolderScanned?.invoke(cpFolderUri, emptySet(), "comics")
             }
             if (subDirs.isNotEmpty()) {
                 withContext(Dispatchers.IO) {
@@ -356,7 +372,7 @@ object SmbScanner {
                             batch.forEach { file ->
                                 checkControl()
                                 val nextFolderName = file.url.toString().toUri().lastPathSegment?.trim('/') ?: file.name.trim('/')
-                                findComicFoldersSmb(context, file, nextFolderName, comics, settings, onProgress, checkControl, knownUris, onItemsFound)
+                                findComicFoldersSmb(context, file, nextFolderName, comics, settings, onProgress, checkControl, knownUris, onItemsFound, onFolderScanned)
                             }
                         }
                     }.joinAll()
@@ -381,6 +397,7 @@ object SmbScanner {
         checkControl: suspend () -> Unit,
         knownUris: Set<String> = emptySet(),
         onItemsFound: (suspend (List<Comic>, List<GalleryItem>, List<Movie>) -> Unit)? = null,
+        onFolderScanned: (suspend (folderCpUri: String, foundMediaUris: Set<String>, scanType: String) -> Unit)? = null,
     ) {
         checkControl()
         val folderUrlStr = dir.url.toString()
@@ -389,6 +406,7 @@ object SmbScanner {
                 ?: throw java.io.IOException("SMB returned no listing for $folderUrlStr")
             val subDirs = mutableListOf<SmbFile>()
             val folderItems = mutableListOf<GalleryItem>()
+            val foundGalleryUris = mutableSetOf<String>()
             for (file in files) {
                 checkControl()
                 if (file.name.startsWith("._")) continue
@@ -397,11 +415,12 @@ object SmbScanner {
                 } else {
                     val fileUrlStr = file.url.toString()
                     val cpUri = toContentProviderUri(fileUrlStr)
-                    if (knownUris.contains(cpUri) || knownUris.contains(fileUrlStr)) continue
                     val name = file.name
                     onProgress(name)
                     val ext = MediaUtils.getFileExt(name)
                     if (MediaUtils.isImageExt(ext) || MediaUtils.isVideoFile(name)) {
+                        foundGalleryUris.add(cpUri)
+                        if (knownUris.contains(cpUri) || knownUris.contains(fileUrlStr)) continue
                         val parsed = LocalScanner.parseNameMetadata(name, settings)
                         val mType = if (MediaUtils.isVideoFile(name)) "video/${ext}" else MediaUtils.getMimeTypeFromExt(ext)
                         val item = GalleryItem(
@@ -428,6 +447,8 @@ object SmbScanner {
             if (folderItems.isNotEmpty()) {
                 onItemsFound?.invoke(emptyList(), folderItems, emptyList())
             }
+            val cpFolderUri = toContentProviderUri(folderUrlStr)
+            onFolderScanned?.invoke(cpFolderUri, foundGalleryUris, "gallery")
             if (subDirs.isNotEmpty()) {
                 withContext(Dispatchers.IO) {
                     subDirs.chunked(6).map { batch ->
@@ -435,7 +456,7 @@ object SmbScanner {
                             batch.forEach { file ->
                                 checkControl()
                                 val nextFolderName = file.url.toString().toUri().lastPathSegment?.trim('/') ?: file.name.trim('/')
-                                scanFileTreeForGallerySmb(context, file, nextFolderName, gallery, settings, onProgress, checkControl, knownUris, onItemsFound)
+                                scanFileTreeForGallerySmb(context, file, nextFolderName, gallery, settings, onProgress, checkControl, knownUris, onItemsFound, onFolderScanned)
                             }
                         }
                     }.joinAll()
@@ -493,6 +514,7 @@ object SmbScanner {
         checkControl: suspend () -> Unit,
         knownUris: Set<String> = emptySet(),
         onItemsFound: (suspend (List<Comic>, List<GalleryItem>, List<Movie>) -> Unit)? = null,
+        onFolderScanned: (suspend (folderCpUri: String, foundMediaUris: Set<String>, scanType: String) -> Unit)? = null,
     ) {
         checkControl()
         val folderUrlStr = dir.url.toString()
@@ -501,6 +523,7 @@ object SmbScanner {
                 ?: throw java.io.IOException("SMB returned no listing for $folderUrlStr")
             val subDirs = mutableListOf<SmbFile>()
             val folderMovies = mutableListOf<Movie>()
+            val foundVideoUris = mutableSetOf<String>()
             for (file in files) {
                 checkControl()
                 if (file.name.startsWith("._")) continue
@@ -509,10 +532,11 @@ object SmbScanner {
                 } else {
                     val fileUrlStr = file.url.toString()
                     val cpUri = toContentProviderUri(fileUrlStr)
-                    if (knownUris.contains(cpUri) || knownUris.contains(fileUrlStr)) continue
                     val name = file.name
                     onProgress(name)
                     if (MediaUtils.isVideoFile(name)) {
+                        foundVideoUris.add(cpUri)
+                        if (knownUris.contains(cpUri) || knownUris.contains(fileUrlStr)) continue
                         val parsed = LocalScanner.parseNameMetadata(name, settings)
                         val movieItem = Movie(
                             title = parsed.title,
@@ -535,6 +559,8 @@ object SmbScanner {
             if (folderMovies.isNotEmpty()) {
                 onItemsFound?.invoke(emptyList(), emptyList(), folderMovies)
             }
+            val cpFolderUri = toContentProviderUri(folderUrlStr)
+            onFolderScanned?.invoke(cpFolderUri, foundVideoUris, "movies")
             if (subDirs.isNotEmpty()) {
                 withContext(Dispatchers.IO) {
                     subDirs.chunked(6).map { batch ->
@@ -542,7 +568,7 @@ object SmbScanner {
                             batch.forEach { file ->
                                 checkControl()
                                 val nextFolderName = file.url.toString().toUri().lastPathSegment?.trim('/') ?: file.name.trim('/')
-                                scanFileTreeForMoviesSmb(context, file, nextFolderName, movies, settings, onProgress, checkControl, knownUris, onItemsFound)
+                                scanFileTreeForMoviesSmb(context, file, nextFolderName, movies, settings, onProgress, checkControl, knownUris, onItemsFound, onFolderScanned)
                             }
                         }
                     }.joinAll()

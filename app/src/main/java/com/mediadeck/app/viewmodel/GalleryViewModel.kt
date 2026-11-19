@@ -6,8 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.mediadeck.app.data.AppRepository
 import com.mediadeck.app.data.gallery.GalleryItem
 import com.mediadeck.app.data.settings.AppSettings
+import com.mediadeck.app.util.media.MediaFolderIdentity
 import com.mediadeck.app.util.media.MediaUtils
 import com.mediadeck.app.util.media.VideoThumbnailHelper
+import com.mediadeck.app.util.scan.MediaProcessingEngine
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,12 +27,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.time.Duration.Companion.milliseconds
 import java.io.File
-import com.mediadeck.app.util.media.MediaFolderIdentity
-import com.mediadeck.app.util.scan.MediaProcessingEngine
-import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.milliseconds
+
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 @HiltViewModel
 class GalleryViewModel @Inject constructor(

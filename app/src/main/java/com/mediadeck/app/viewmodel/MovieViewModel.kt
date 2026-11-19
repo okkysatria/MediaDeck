@@ -2,9 +2,9 @@ package com.mediadeck.app.viewmodel
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.net.Uri
-import androidx.core.net.toUri
 import android.os.Environment
 import android.widget.Toast
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mediadeck.app.data.AppRepository
@@ -12,10 +12,11 @@ import com.mediadeck.app.data.gallery.GalleryItem
 import com.mediadeck.app.data.movie.Movie
 import com.mediadeck.app.data.settings.AppSettings
 import com.mediadeck.app.util.i18n.translate
+import com.mediadeck.app.util.media.MediaFolderIdentity
 import com.mediadeck.app.util.media.MediaUtils
 import com.mediadeck.app.util.media.VideoThumbnailHelper
-import com.mediadeck.app.util.media.MediaFolderIdentity
 import com.mediadeck.app.util.scan.MediaProcessingEngine
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -34,11 +35,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.time.Duration.Companion.milliseconds
 import java.io.File
 import java.io.FileOutputStream
-import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.milliseconds
+
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 @HiltViewModel
 class MovieViewModel @Inject constructor(

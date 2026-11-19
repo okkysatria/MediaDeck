@@ -1,8 +1,9 @@
 package com.mediadeck.app.data.movie
-import androidx.room.Entity
 import androidx.room.ColumnInfo
+import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.mediadeck.app.util.media.MediaFolderIdentity
+
 @Entity(
     tableName = "movies",
     indices = [androidx.room.Index(value = ["uri"], unique = true)]

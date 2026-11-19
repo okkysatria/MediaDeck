@@ -6,15 +6,15 @@ MediaDeck is an Android app for browsing and playing media stored in device fold
 
 ## Screenshots
 
-| Comics library | Gallery library | Movies library |
-|---|---|---|
-| <img src="screenshots/comics-library.jpg" width="190" alt="Comics library"> | <img src="screenshots/gallery-library.jpg" width="190" alt="Gallery library"> | <img src="screenshots/movies-library.jpg" width="190" alt="Movies library"> |
-| Comic reader (vertical) | Comic reader (double-page) | Photo viewer |
-| <img src="screenshots/comic-reader-vertical.jpg" width="190" alt="Comic reader in vertical mode"> | <img src="screenshots/comic-reader-double-page.jpg" width="190" alt="Comic reader in double-page mode"> | <img src="screenshots/photo-viewer.jpg" width="190" alt="Photo viewer"> |
-| Video player | Comics options | General settings |
-| <img src="screenshots/video-player.jpg" width="190" alt="Video player"> | <img src="screenshots/comics-options.jpg" width="190" alt="Comics options"> | <img src="screenshots/general-settings.jpg" width="190" alt="General settings"> |
-| Scan settings | Data settings | |
-| <img src="screenshots/scan-settings.jpg" width="190" alt="Scan settings"> | <img src="screenshots/data-settings.jpg" width="190" alt="Data settings"> | |
+| Comics library                                                                                    | Gallery library                                                                                         | Movies library                                                                  |
+|---------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------|
+| <img src="screenshots/comics-library.jpg" width="190" alt="Comics library">                       | <img src="screenshots/gallery-library.jpg" width="190" alt="Gallery library">                           | <img src="screenshots/movies-library.jpg" width="190" alt="Movies library">     |
+| Comic reader (vertical)                                                                           | Comic reader (double-page)                                                                              | Photo viewer                                                                    |
+| <img src="screenshots/comic-reader-vertical.jpg" width="190" alt="Comic reader in vertical mode"> | <img src="screenshots/comic-reader-double-page.jpg" width="190" alt="Comic reader in double-page mode"> | <img src="screenshots/photo-viewer.jpg" width="190" alt="Photo viewer">         |
+| Video player                                                                                      | Comics options                                                                                          | General settings                                                                |
+| <img src="screenshots/video-player.jpg" width="190" alt="Video player">                           | <img src="screenshots/comics-options.jpg" width="190" alt="Comics options">                             | <img src="screenshots/general-settings.jpg" width="190" alt="General settings"> |
+| Scan settings                                                                                     | Data settings                                                                                           |                                                                                 |
+| <img src="screenshots/scan-settings.jpg" width="190" alt="Scan settings">                         | <img src="screenshots/data-settings.jpg" width="190" alt="Data settings">                               |                                                                                 |
 
 ## Features
 
@@ -129,3 +129,8 @@ Run instrumented tests on a connected Android device or emulator:
 ```
 
 On Windows, run `gradlew.bat :app:connectedDebugAndroidTest`.
+
+
+
+
+

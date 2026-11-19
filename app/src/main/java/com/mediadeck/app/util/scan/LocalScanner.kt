@@ -9,14 +9,15 @@ import com.mediadeck.app.data.gallery.GalleryItem
 import com.mediadeck.app.data.movie.Movie
 import com.mediadeck.app.data.settings.AppSettings
 import com.mediadeck.app.util.media.MediaUtils
+import com.mediadeck.app.util.zip.ZipContentProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.mediadeck.app.util.zip.ZipContentProvider
 import java.io.File
 import java.util.zip.ZipFile
+
 object LocalScanner {
     data class SimpleDocument(
         val uriStr: String,

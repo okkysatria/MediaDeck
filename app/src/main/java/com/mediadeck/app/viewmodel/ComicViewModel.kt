@@ -8,6 +8,7 @@ import com.mediadeck.app.data.comic.Comic
 import com.mediadeck.app.data.comic.ComicPage
 import com.mediadeck.app.data.settings.AppSettings
 import com.mediadeck.app.util.scan.LocalScanner
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
@@ -27,9 +28,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.time.Duration.Companion.milliseconds
-import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.milliseconds
+
 @OptIn(FlowPreview::class)
 @HiltViewModel
 class ComicViewModel @Inject constructor(

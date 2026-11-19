@@ -4,12 +4,14 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mediadeck.app.data.AppRepository
-import com.mediadeck.app.util.smb.SmbCredentialStore
 import com.mediadeck.app.data.settings.AppSettings
+import com.mediadeck.app.service.MediaScannerService
 import com.mediadeck.app.util.i18n.translate
+import com.mediadeck.app.util.smb.SmbCredentialStore
 import com.mediadeck.app.util.smb.SmbFileItem
 import com.mediadeck.app.util.smb.SmbScanner
-import org.codelibs.jcifs.smb.impl.SmbAuthException
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,12 +23,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.codelibs.jcifs.smb.impl.SmbAuthException
 import java.net.InetSocketAddress
 import java.net.Socket
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
-import com.mediadeck.app.service.MediaScannerService
+
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val repository: AppRepository,

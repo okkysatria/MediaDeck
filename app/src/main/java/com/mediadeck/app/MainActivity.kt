@@ -1,29 +1,29 @@
 package com.mediadeck.app
-import android.os.Bundle
 import android.app.PendingIntent
 import android.app.RemoteAction
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.drawable.Icon
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
-import androidx.core.content.ContextCompat
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.drawable.Icon
+import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.activity.viewModels
+import androidx.media3.common.util.UnstableApi
 import com.mediadeck.app.ui.navigation.AppNavigationLayout
 import com.mediadeck.app.ui.theme.MediaDeckTheme
 import com.mediadeck.app.util.i18n.LocalLanguage
@@ -32,9 +32,10 @@ import com.mediadeck.app.viewmodel.GalleryViewModel
 import com.mediadeck.app.viewmodel.MovieViewModel
 import com.mediadeck.app.viewmodel.ScannerViewModel
 import com.mediadeck.app.viewmodel.SettingsViewModel
-import androidx.media3.common.util.UnstableApi
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
+
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     private val comicViewModel: ComicViewModel by viewModels()

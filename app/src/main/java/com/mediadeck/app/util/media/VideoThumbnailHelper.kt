@@ -1,11 +1,16 @@
 package com.mediadeck.app.util.media
 import android.content.Context
-import android.graphics.*
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
+import android.os.SystemClock
 import android.util.Log
 import android.util.LruCache
-import android.os.SystemClock
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import androidx.core.graphics.withClip
@@ -14,22 +19,24 @@ import com.mediadeck.app.BuildConfig
 import com.mediadeck.app.data.settings.AppSettings
 import com.mediadeck.app.util.cache.CacheEntryLock
 import com.mediadeck.app.util.smb.SmbConnectionManager
-import org.codelibs.jcifs.smb.impl.SmbFile
-import org.codelibs.jcifs.smb.SmbRandomAccess
-import kotlinx.coroutines.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
+import org.codelibs.jcifs.smb.SmbRandomAccess
+import org.codelibs.jcifs.smb.impl.SmbFile
+import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.io.BufferedInputStream
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.io.FilterInputStream
-import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
+
 object VideoThumbnailHelper {
     private const val MAX_THUMB_DIMENSION = 640
     private const val EXPLORE_THUMB_DIMENSION = MAX_THUMB_DIMENSION
@@ -66,7 +73,7 @@ object VideoThumbnailHelper {
     }
     private val localImageSemaphore = Semaphore(3)
     private val localVideoSemaphore = Semaphore(2)
-    private val smbSemaphore = Semaphore(5)
+    private val smbSemaphore = Semaphore(2)
     private fun downscaleBitmap(src: Bitmap): Bitmap {
         val w = src.width
         val h = src.height
@@ -309,6 +316,100 @@ object VideoThumbnailHelper {
         } ?: return null
         return downscaleBitmap(bmp)
     }
+    private fun isMpegTsFormat(uriString: String): Boolean {
+        val ext = MediaUtils.getFileExt(uriString).lowercase()
+        return ext == "ts" || ext == "m2ts" || ext == "mts"
+    }
+
+    private class ByteArrayMediaDataSource(private val data: ByteArray) : MediaDataSource() {
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (position < 0L || size < 0 || offset !in 0..(buffer.size - size)) {
+                throw IndexOutOfBoundsException("Invalid in-memory read range")
+            }
+            if (size == 0) return 0
+            if (position >= data.size) return -1
+            val bytesToCopy = minOf(size.toLong(), data.size - position).toInt()
+            System.arraycopy(data, position.toInt(), buffer, offset, bytesToCopy)
+            return bytesToCopy
+        }
+
+        override fun getSize(): Long = data.size.toLong()
+        override fun close() {}
+    }
+
+    private fun extractMiddleSliceFrameTs(smbFile: SmbFile, fileSize: Long): Bitmap? {
+        if (fileSize <= 8 * 1024 * 1024L) return null
+        val targetOffset = ((fileSize * 0.45).toLong() / 188L) * 188L
+        val chunkSize = minOf(4 * 1024 * 1024L, fileSize - targetOffset).toInt()
+        if (chunkSize <= 188) return null
+
+        val rawChunk = ByteArray(chunkSize)
+        val readStartedAt = SystemClock.elapsedRealtime()
+        try {
+            smbFile.openRandomAccess("r").use { raf ->
+                raf.seek(targetOffset)
+                var totalRead = 0
+                while (totalRead < chunkSize) {
+                    val read = raf.read(rawChunk, totalRead, chunkSize - totalRead)
+                    if (read < 0) break
+                    if (read == 0) break
+                    totalRead += read
+                }
+                if (totalRead < 256 * 1024) return null
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Gagal membaca middle slice SMB untuk .ts: ${e.message}")
+            return null
+        }
+        logSmbStage("read TS middle 4MB chunk", readStartedAt)
+
+        var syncOffset = 0
+        while (syncOffset < 188 && syncOffset + 376 < rawChunk.size) {
+            if (rawChunk[syncOffset] == 0x47.toByte() &&
+                rawChunk[syncOffset + 188] == 0x47.toByte() &&
+                rawChunk[syncOffset + 376] == 0x47.toByte()) {
+                break
+            }
+            syncOffset++
+        }
+        if (syncOffset >= 188) syncOffset = 0
+
+        val alignedData = if (syncOffset > 0) {
+            rawChunk.copyOfRange(syncOffset, rawChunk.size)
+        } else {
+            rawChunk
+        }
+
+        val sliceRetriever = MediaMetadataRetriever()
+        val decodeStartedAt = SystemClock.elapsedRealtime()
+        return try {
+            sliceRetriever.setDataSource(ByteArrayMediaDataSource(alignedData))
+            val bmp = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                sliceRetriever.getScaledFrameAtTime(
+                    0L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    MAX_THUMB_DIMENSION,
+                    MAX_THUMB_DIMENSION,
+                ) ?: sliceRetriever.getScaledFrameAtTime(
+                    0L,
+                    MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
+                    MAX_THUMB_DIMENSION,
+                    MAX_THUMB_DIMENSION,
+                )
+            } else {
+                sliceRetriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: sliceRetriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_PREVIOUS_SYNC)
+            }
+            logSmbStage("decode TS middle slice frame", decodeStartedAt)
+            bmp
+        } catch (e: Exception) {
+            Log.w(TAG, "Gagal decode TS middle slice frame: ${e.message}")
+            null
+        } finally {
+            try { sliceRetriever.release() } catch (_: Exception) {}
+        }
+    }
+
     private suspend fun generateVideoThumbnail(
         context: Context,
         uriString: String,
@@ -349,7 +450,12 @@ object VideoThumbnailHelper {
                         }
                         val frameStartedAt = SystemClock.elapsedRealtime()
                         val frame = try {
-                            extractFrame(retriever, finalDurationUs)
+                            if (isMpegTsFormat(uriString)) {
+                                extractMiddleSliceFrameTs(smbFile, smbSource.getSize())
+                                    ?: extractFrame(retriever, 0L)
+                            } else {
+                                extractFrame(retriever, finalDurationUs)
+                            }
                         } finally {
                             logSmbStage("video getScaledFrameAtTime", frameStartedAt)
                         }
@@ -433,17 +539,24 @@ object VideoThumbnailHelper {
         private val size = smbFile.length()
         private val lock = Any()
         private val blockSize = 256 * 1024
-        private val maxCachedBlocks = 16
+        private val maxCachedBlocks = 48
+        private val pinnedRegionSize = 2 * 1024 * 1024L
+        private val tailPinnedStart = ((size - pinnedRegionSize).coerceAtLeast(0L) / blockSize) * blockSize
+        private val pinnedBlocks = HashMap<Long, ByteArray>()
         private val blocks = object : LinkedHashMap<Long, ByteArray>(maxCachedBlocks, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>?): Boolean =
-                size > maxCachedBlocks
+                this.size > maxCachedBlocks
         }
         private var fetchedBlocks = 0L
         private var fetchedBytes = 0L
         private var closed = false
+
+        private fun isPinned(blockStart: Long): Boolean =
+            blockStart !in pinnedRegionSize until tailPinnedStart
+
         override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int = synchronized(lock) {
             if (closed) throw IOException("SMB data source is closed")
-            if (position < 0L || offset < 0 || size < 0 || offset > buffer.size - size) {
+            if (position < 0L || size < 0 || offset !in 0..(buffer.size - size)) {
                 throw IndexOutOfBoundsException("Invalid SMB read range")
             }
             if (size == 0) return 0
@@ -453,7 +566,15 @@ object VideoThumbnailHelper {
             while (copied < requestedBytes) {
                 val currentPosition = position + copied
                 val blockStart = (currentPosition / blockSize) * blockSize
-                val block = blocks[blockStart] ?: fetchBlock(blockStart).also { blocks[blockStart] = it }
+                val block = pinnedBlocks[blockStart]
+                    ?: blocks[blockStart]
+                    ?: fetchBlock(blockStart).also { fetched ->
+                        if (isPinned(blockStart)) {
+                            pinnedBlocks[blockStart] = fetched
+                        } else {
+                            blocks[blockStart] = fetched
+                        }
+                    }
                 val inBlockOffset = (currentPosition - blockStart).toInt()
                 val copyCount = minOf(requestedBytes - copied, block.size - inBlockOffset)
                 if (copyCount <= 0) break
@@ -479,12 +600,13 @@ object VideoThumbnailHelper {
             return data
         }
         fun ioSummary(uri: String): String =
-            "SMB thumbnail I/O uri=$uri blocks=$fetchedBlocks bytes=$fetchedBytes blockSize=$blockSize cacheBlocks=${blocks.size}"
+            "SMB thumbnail I/O uri=$uri blocks=$fetchedBlocks bytes=$fetchedBytes blockSize=$blockSize dynamicBlocks=${blocks.size} pinnedBlocks=${pinnedBlocks.size}"
         override fun getSize(): Long = size
         override fun close() {
             synchronized(lock) {
                 if (closed) return
                 closed = true
+                pinnedBlocks.clear()
                 blocks.clear()
                 try { raf.close() } catch (_: Exception) { }
             }

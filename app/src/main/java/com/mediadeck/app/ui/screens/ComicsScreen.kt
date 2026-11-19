@@ -1,19 +1,18 @@
 @file:OptIn(kotlinx.coroutines.FlowPreview::class)
 package com.mediadeck.app.ui.screens
 
-import androidx.core.net.toUri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,6 +65,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -82,10 +82,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -99,7 +99,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -111,26 +111,23 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import com.mediadeck.app.data.comic.Comic
 import com.mediadeck.app.ui.components.ContinueHeroCard
-import androidx.compose.ui.graphics.luminance
 import com.mediadeck.app.ui.components.DeleteConfirmationDialog
 import com.mediadeck.app.ui.components.DraggableGridScrollbar
+import com.mediadeck.app.ui.components.MediaDeckHeader
 import com.mediadeck.app.ui.components.MediaDeckSideSheet
-import com.mediadeck.app.ui.components.MediaOverflowMenu
 import com.mediadeck.app.ui.components.MediaEmptyState
+import com.mediadeck.app.ui.components.MediaOverflowMenu
 import com.mediadeck.app.ui.components.MediaSelectionCountTitle
 import com.mediadeck.app.ui.components.MediaSelectionDeleteButton
 import com.mediadeck.app.ui.components.MediaSelectionExitButton
-import com.mediadeck.app.ui.components.comicInfoRows
-import com.mediadeck.app.util.media.MediaFormatters
-import com.mediadeck.app.util.media.MediaUtils
-import com.mediadeck.app.util.smb.SmbConnectionManager
+import com.mediadeck.app.ui.components.ScanStatusCard
 import com.mediadeck.app.ui.components.SheetActionRow
 import com.mediadeck.app.ui.components.SheetSegmented
-import com.mediadeck.app.ui.components.MediaDeckHeader
-import com.mediadeck.app.ui.components.ScanStatusCard
+import com.mediadeck.app.ui.components.comicInfoRows
 import com.mediadeck.app.ui.components.rememberBottomBarPadding
 import com.mediadeck.app.ui.theme.DeckAccentBlue
 import com.mediadeck.app.ui.theme.DeckAccentPillBg
@@ -143,16 +140,19 @@ import com.mediadeck.app.ui.theme.DeckTextPrimary
 import com.mediadeck.app.ui.theme.DeckTextSecondary
 import com.mediadeck.app.ui.theme.LocalDeckColors
 import com.mediadeck.app.util.i18n.t
+import com.mediadeck.app.util.media.MediaFormatters
+import com.mediadeck.app.util.media.MediaUtils
+import com.mediadeck.app.util.smb.SmbConnectionManager
 import com.mediadeck.app.viewmodel.ComicViewModel
 import com.mediadeck.app.viewmodel.ScannerViewModel
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

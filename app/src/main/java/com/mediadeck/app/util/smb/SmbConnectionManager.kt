@@ -1,24 +1,25 @@
 package com.mediadeck.app.util.smb
 import android.content.Context
 import com.mediadeck.app.data.settings.AppSettings
-import org.codelibs.jcifs.smb.CIFSContext
-import org.codelibs.jcifs.smb.config.PropertyConfiguration
-import org.codelibs.jcifs.smb.context.BaseContext
-import org.codelibs.jcifs.smb.impl.NtlmPasswordAuthenticator
-import org.codelibs.jcifs.smb.impl.SmbAuthException
-import org.codelibs.jcifs.smb.impl.SmbFile
-import org.codelibs.jcifs.smb.SmbRandomAccess
+import com.mediadeck.app.data.settings.SettingsDao
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.codelibs.jcifs.smb.CIFSContext
+import org.codelibs.jcifs.smb.SmbRandomAccess
+import org.codelibs.jcifs.smb.config.PropertyConfiguration
+import org.codelibs.jcifs.smb.context.BaseContext
+import org.codelibs.jcifs.smb.impl.NtlmPasswordAuthenticator
+import org.codelibs.jcifs.smb.impl.SmbAuthException
+import org.codelibs.jcifs.smb.impl.SmbFile
 import java.util.Properties
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
-import dagger.hilt.components.SingletonComponent
-import com.mediadeck.app.data.settings.SettingsDao
+
 object SmbConnectionManager {
     @EntryPoint
     @InstallIn(SingletonComponent::class)

@@ -4,8 +4,8 @@ import android.media.MediaMetadataRetriever
 import android.util.Log
 import androidx.core.net.toUri
 import com.mediadeck.app.data.settings.AppSettings
-import com.mediadeck.app.util.media.VideoThumbnailHelper
 import com.mediadeck.app.util.media.MediaUtils
+import com.mediadeck.app.util.media.VideoThumbnailHelper
 import com.mediadeck.app.util.smb.SmbConnectionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -19,13 +19,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlin.time.Duration.Companion.milliseconds
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.milliseconds
+
 object MediaProcessingEngine {
     private const val MAX_PROCESS_ATTEMPTS = 3
     private const val RETRY_DELAY_MS = 500L
-    private const val FOLDER_BATCH_WORKERS = 5
-    private const val SMB_WORKERS = 5
+    private const val SMB_WORKERS = 2
     private const val FAILED_TASK_TTL_MS = 10 * 60 * 1000L
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val taskChannel = Channel<ProcessingTask>(64)
@@ -49,7 +49,7 @@ object MediaProcessingEngine {
     private val smbSemaphore = Semaphore(SMB_WORKERS)
     init {
         launchFolderBatchConsumer(folderMediaBatchChannel, maxParallelism)
-        launchFolderBatchConsumer(smbFolderMediaBatchChannel, FOLDER_BATCH_WORKERS)
+        launchFolderBatchConsumer(smbFolderMediaBatchChannel, SMB_WORKERS)
         repeat(maxParallelism) {
             engineScope.launch { runLocalWorker() }
         }

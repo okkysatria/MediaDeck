@@ -1,8 +1,9 @@
 package com.mediadeck.app.data.gallery
-import androidx.room.Entity
 import androidx.room.ColumnInfo
+import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.mediadeck.app.util.media.MediaFolderIdentity
+
 @Entity(
     tableName = "gallery_items",
     indices = [androidx.room.Index(value = ["uri"], unique = true)]

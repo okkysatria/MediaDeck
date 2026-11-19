@@ -5,7 +5,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Shared display formatting for media metadata and library counts. */
 object MediaFormatters {
     fun fileSize(bytes: Long, unknownValue: String = "—"): String {
         if (bytes <= 0L) return unknownValue

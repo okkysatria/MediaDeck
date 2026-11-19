@@ -13,9 +13,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -42,7 +42,11 @@ import com.mediadeck.app.ui.screens.settings.GeneralSection
 import com.mediadeck.app.ui.screens.settings.ScanSection
 import com.mediadeck.app.ui.screens.settings.SmbExplorer
 import com.mediadeck.app.ui.screens.settings.SystemSection
-import com.mediadeck.app.ui.theme.*
+import com.mediadeck.app.ui.theme.DeckAccentBlue
+import com.mediadeck.app.ui.theme.DeckBackground
+import com.mediadeck.app.ui.theme.DeckOnAccent
+import com.mediadeck.app.ui.theme.DeckSurface
+import com.mediadeck.app.ui.theme.DeckTextPrimary
 import com.mediadeck.app.util.i18n.t
 import com.mediadeck.app.viewmodel.ScannerViewModel
 import com.mediadeck.app.viewmodel.SettingsViewModel

@@ -1,9 +1,10 @@
 package com.mediadeck.app.util.zip
 import java.io.File
-import java.io.InputStream
 import java.io.IOException
+import java.io.InputStream
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
+
 class ZipEntryNotFoundException(entryName: String) : IOException("Entry not found in ZIP: $entryName")
 class ZipCorruptedException(cause: Throwable) : IOException("Zip file appears corrupted", cause)
 class ZipEntryReader(private val zipFile: File) {

@@ -2,13 +2,13 @@ package com.mediadeck.app.ui.components
 
 import androidx.compose.runtime.Composable
 import androidx.core.net.toUri
-import com.mediadeck.app.data.gallery.GalleryItem
 import com.mediadeck.app.data.comic.Comic
+import com.mediadeck.app.data.gallery.GalleryItem
 import com.mediadeck.app.data.movie.Movie
 import com.mediadeck.app.util.i18n.t
+import com.mediadeck.app.util.media.MediaFolderIdentity
 import com.mediadeck.app.util.media.MediaFormatters
 import com.mediadeck.app.util.media.MediaUtils
-import com.mediadeck.app.util.media.MediaFolderIdentity
 
 @Composable
 fun movieInfoRows(movie: Movie): List<Pair<String, String>> = listOf(
