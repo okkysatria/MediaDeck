@@ -64,6 +64,7 @@ class GalleryViewModel @Inject constructor(
         _scrollToTopEvent.tryEmit(Unit)
     }
     private val _isSmbOnline = MutableStateFlow(value = true)
+    val isSmbOnline = _isSmbOnline.asStateFlow()
     val availableTags: StateFlow<List<String>> = repository.allGalleryItems
         .debounce(500.milliseconds)
         .map { items ->

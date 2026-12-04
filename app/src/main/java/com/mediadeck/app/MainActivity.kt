@@ -91,7 +91,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 while (true) {
-                    settingsViewModel.checkSmbStatus()
+                    val s = settingsViewModel.appSettings.value
+                    val hasSmbConfigured = s.smbHost.isNotBlank() ||
+                        s.comicFolders.contains("smb://") ||
+                        s.galleryFolders.contains("smb://") ||
+                        s.movieFolders.contains("smb://")
+                    if (hasSmbConfigured) {
+                        settingsViewModel.checkSmbStatus()
+                    }
                     kotlinx.coroutines.delay(10.seconds)
                 }
             }

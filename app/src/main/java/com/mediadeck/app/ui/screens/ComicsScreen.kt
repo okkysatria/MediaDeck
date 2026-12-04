@@ -60,6 +60,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -114,19 +115,23 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import com.mediadeck.app.data.comic.Comic
+import com.mediadeck.app.ui.components.ActiveFilterBanner
 import com.mediadeck.app.ui.components.ContinueHeroCard
 import com.mediadeck.app.ui.components.DeleteConfirmationDialog
 import com.mediadeck.app.ui.components.DraggableGridScrollbar
 import com.mediadeck.app.ui.components.MediaDeckHeader
-import com.mediadeck.app.ui.components.MediaDeckSideSheet
 import com.mediadeck.app.ui.components.MediaEmptyState
+import com.mediadeck.app.ui.components.MediaOptionsSideSheet
 import com.mediadeck.app.ui.components.MediaOverflowMenu
 import com.mediadeck.app.ui.components.MediaSelectionCountTitle
 import com.mediadeck.app.ui.components.MediaSelectionDeleteButton
 import com.mediadeck.app.ui.components.MediaSelectionExitButton
 import com.mediadeck.app.ui.components.ScanStatusCard
 import com.mediadeck.app.ui.components.SheetActionRow
-import com.mediadeck.app.ui.components.SheetSegmented
+import com.mediadeck.app.ui.components.SheetDivider
+import com.mediadeck.app.ui.components.SheetDropdownRow
+import com.mediadeck.app.ui.components.SheetSwitchRow
+import com.mediadeck.app.ui.components.SmbOfflineBanner
 import com.mediadeck.app.ui.components.comicInfoRows
 import com.mediadeck.app.ui.components.rememberBottomBarPadding
 import com.mediadeck.app.ui.theme.DeckAccentBlue
@@ -174,6 +179,7 @@ fun ComicsScreen(
     val isMultiSelect by viewModel.isComicMultiSelectMode.collectAsState()
     val selectedIds by viewModel.selectedComicIds.collectAsState()
     val settings by viewModel.appSettings.collectAsState()
+    val isSmbOnline by viewModel.isSmbOnline.collectAsState()
     val scanProgress by scannerViewModel.scanProgress.collectAsState()
     val isScanActive by scannerViewModel.isScanActive.collectAsState()
     val isScanPaused by scannerViewModel.isScanPaused.collectAsState()
@@ -185,7 +191,6 @@ fun ComicsScreen(
     val isSearching = isSearchingLocal || search.isNotEmpty()
     var groupByFolder by rememberSaveable { mutableStateOf(false) }
     var showMainMenu by remember { mutableStateOf(false) }
-    var showSortDialog by remember { mutableStateOf(false) }
     var isTagsPanelExpanded by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var scanStarted by remember { mutableStateOf(false) }
@@ -320,6 +325,7 @@ fun ComicsScreen(
                 viewModel.reshuffle()
                 scannerViewModel.autoScanLibrary(true, "comics")
             },
+            indicator = {},
             modifier = Modifier.fillMaxSize().padding(innerPadding),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -402,6 +408,24 @@ fun ComicsScreen(
                         },
                         onDismiss = { scanCompleteAdded = 0 },
                     )
+                }
+                if (activeTab != "all" || selectedTags.isNotEmpty()) {
+                    val filterLabel = when (activeTab) {
+                        "favorites" -> t("Favorites", "Favorit")
+                        "read_later" -> t("Read Later", "Baca Nanti")
+                        "history" -> t("Recently Read", "Terakhir Dibaca")
+                        else -> t("Filtered (${selectedTags.size} tag)", "Filter (${selectedTags.size} label)")
+                    }
+                    ActiveFilterBanner(
+                        label = filterLabel,
+                        onReset = {
+                            viewModel.setComicTab("all")
+                            selectedTags.forEach { viewModel.toggleComicTagFilter(it) }
+                        },
+                    )
+                }
+                if (settings.hideOfflineSmb && !isSmbOnline && settings.comicFolders.contains("smb://")) {
+                    SmbOfflineBanner(onOpenSettings = onNavigateToScan)
                 }
                 if (comics.isEmpty()) {
                     val hasActiveFilter = search.isNotEmpty() || selectedTags.isNotEmpty() || activeTab != "all"
@@ -495,16 +519,6 @@ fun ComicsScreen(
         }
     }
 
-    if (showSortDialog) {
-        MediaDeckSideSheet(
-            title = t("Sort Comics", "Urutkan Komik"),
-            currentSort = sortOption,
-            sortGroups = comicSortGroups(),
-            onSortSelected = { viewModel.setComicSort(it); showSortDialog = false },
-            onDismiss = { showSortDialog = false },
-            onBack = { showSortDialog = false; showMainMenu = true },
-        )
-    }
     if (showDeleteConfirm) {
         DeleteConfirmationDialog(
             title = t("Delete Comics", "Hapus Komik"),
@@ -521,62 +535,79 @@ fun ComicsScreen(
     }
 
     if (showMainMenu) {
-        MediaDeckSideSheet(
+        val sortOptions = listOf(
+            "name_asc",
+            "name_desc",
+            "date_desc",
+            "date_asc",
+            "last_read_desc",
+            "pages_desc",
+            "pages_asc",
+            "random",
+        ).map { key -> key to comicSortLabel(key) }
+        val viewOptions = listOf(
+            "grid" to t("Grid", "Grid"),
+            "title_only" to t("List", "Daftar"),
+        )
+        MediaOptionsSideSheet(
             title = t("Comics Options", "Opsi Komik"),
             onDismiss = { showMainMenu = false },
-        ) {
-            SheetSectionLabel(t("VIEW", "TAMPILAN"))
-            SheetSegmented(
-                options = listOf("grid" to t("Grid", "Grid"), "title_only" to t("List", "Daftar")),
-                selected = if (settings.layoutMode == "title_only") "title_only" else "grid",
-                onSelect = { viewModel.setLayoutMode(it) },
-            )
-            Spacer(Modifier.height(20.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SheetActionRow(
-                    icon = Icons.Outlined.Folder,
-                    label = t("Group by Folder", "Kelompokkan per Folder"),
-                    onClick = { groupByFolder = !groupByFolder },
-                    trailing = {
-                        Switch(
-                            checked = groupByFolder,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = DeckOnAccent,
-                                checkedTrackColor = DeckAccentBlue,
-                                checkedBorderColor = DeckAccentBlue,
-                                uncheckedThumbColor = DeckTextSecondary,
-                                uncheckedTrackColor = DeckSurfaceVariant,
-                                uncheckedBorderColor = DeckDivider,
-                            ),
-                        )
-                    },
+            viewAndSortContent = {
+                SheetDropdownRow(
+                    icon = Icons.Outlined.GridView,
+                    label = t("View Mode", "Mode Tampilan"),
+                    options = viewOptions,
+                    selectedKey = if (settings.layoutMode == "title_only") "title_only" else "grid",
+                    onSelect = { viewModel.setLayoutMode(it) },
                 )
+                SheetDivider()
+                SheetDropdownRow(
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    label = t("Sort By", "Urutkan"),
+                    options = sortOptions,
+                    selectedKey = sortOption,
+                    onSelect = { viewModel.setComicSort(it) },
+                )
+                SheetDivider()
+                SheetSwitchRow(
+                    icon = Icons.Outlined.Folder,
+                    label = t("Group by Folder", "Grup Folder"),
+                    checked = groupByFolder,
+                    onCheckedChange = { groupByFolder = it },
+                )
+            },
+            collectionContent = {
                 SheetActionRow(
                     icon = Icons.Outlined.FavoriteBorder,
                     label = t("Favorites", "Favorit"),
+                    active = activeTab == "favorites",
                     onClick = {
                         viewModel.setComicTab(if (activeTab == "favorites") "all" else "favorites")
                         showMainMenu = false
                     },
                 )
+                SheetDivider()
                 SheetActionRow(
                     icon = Icons.Outlined.BookmarkBorder,
                     label = t("Read Later", "Baca Nanti"),
+                    active = activeTab == "read_later",
                     onClick = {
                         viewModel.setComicTab(if (activeTab == "read_later") "all" else "read_later")
                         showMainMenu = false
                     },
                 )
+                SheetDivider()
                 SheetActionRow(
                     icon = Icons.Outlined.History,
                     label = t("Recently Read", "Terakhir Dibaca"),
+                    active = activeTab == "history",
                     onClick = {
                         viewModel.setComicTab(if (activeTab == "history") "all" else "history")
                         showMainMenu = false
                     },
                 )
                 if (activeTab == "history") {
+                    SheetDivider()
                     SheetActionRow(
                         icon = Icons.Outlined.Delete,
                         label = t("Clear History", "Hapus Riwayat"),
@@ -585,23 +616,22 @@ fun ComicsScreen(
                         labelColor = DangerColor,
                     )
                 }
-                SheetActionRow(
-                    icon = Icons.AutoMirrored.Filled.Sort,
-                    label = t("Sort By...", "Urutkan..."),
-                    onClick = { showMainMenu = false; showSortDialog = true },
-                )
+            },
+            actionsContent = {
                 SheetActionRow(
                     icon = Icons.Outlined.FilterAlt,
                     label = t("Filter Tags...", "Filter Label..."),
+                    active = isTagsPanelExpanded,
                     onClick = { isTagsPanelExpanded = !isTagsPanelExpanded; showMainMenu = false },
                 )
+                SheetDivider()
                 SheetActionRow(
                     icon = Icons.Outlined.CheckCircle,
                     label = t("Select Multiple", "Pilih Banyak"),
                     onClick = { viewModel.startComicMultiSelect(); showMainMenu = false },
                 )
-            }
-        }
+            },
+        )
     }
 }
 
@@ -1237,14 +1267,3 @@ private fun comicSortLabel(key: String): String = when (key) {
     "random" -> t("Shuffle / Random", "Acak")
     else -> t("Newest Added", "Terbaru Ditambahkan")
 }
-
-
-@Composable
-private fun comicSortGroups(): List<List<Pair<String, String>>> =
-    listOf(
-        listOf("name_asc", "name_desc"),
-        listOf("date_desc", "date_asc"),
-        listOf("last_read_desc", "pages_desc"),
-        listOf("pages_asc"),
-        listOf("random"),
-    ).map { group -> group.map { key -> key to comicSortLabel(key) } }

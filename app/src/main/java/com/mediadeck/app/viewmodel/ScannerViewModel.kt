@@ -77,6 +77,9 @@ class ScannerViewModel @Inject constructor(
     val movieFolders = _movieFolders.asStateFlow()
     private val _navigationRequest = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val navigationRequest: SharedFlow<String> = _navigationRequest.asSharedFlow()
+    fun requestNavigation(route: String) {
+        _navigationRequest.tryEmit(route)
+    }
     @Volatile private var isScanCancelled = false
     @Volatile private var isForceStopped = false
     @Volatile private var lastProgressUpdateTime = 0L
@@ -99,6 +102,11 @@ class ScannerViewModel @Inject constructor(
                 _comicFolders.value = settings.comicFolders.split(",").filter { it.isNotEmpty() }.distinct()
                 _galleryFolders.value = settings.galleryFolders.split(",").filter { it.isNotEmpty() }.distinct()
                 _movieFolders.value = settings.movieFolders.split(",").filter { it.isNotEmpty() }.distinct()
+            }
+        }
+        viewModelScope.launch {
+            ScannerStateManager.stopRequested.collect {
+                stopScan()
             }
         }
         var lastNotificationTime = 0L
@@ -270,6 +278,9 @@ class ScannerViewModel @Inject constructor(
                                 else -> ""
                             }.split(",").filter { it.isNotEmpty() }
                             if (folders.isEmpty()) continue
+                            val foundComicFolderUris = if (cat == "comics") ConcurrentHashMap.newKeySet<String>() else null
+                            val foundCategoryMediaUris = if (cat == "gallery" || cat == "movies") ConcurrentHashMap.newKeySet<String>() else null
+                            val skippedCategoryCacheFolders = ConcurrentHashMap.newKeySet<String>()
                             val (smbFolders, localFolders) = folders.partition { MediaUtils.isSmbUri(it) }
                             suspend fun scanFoldersInternal(folderList: List<String>) {
                                 coroutineScope {
@@ -290,9 +301,10 @@ class ScannerViewModel @Inject constructor(
                                                         knownUris = knownUris,
                                                         rootUrl = uri,
                                                         onItemsFound = { c, g, m ->
-                                                            mapMutex.withLock { processScanResultsInternal(appContext, dedupeTracker.dedupe(Triple(c, g, m)), settings, allExistingMovies, allExistingComics, allExistingGallery, galleryByFolder, foldersModified) }
+                                                            mapMutex.withLock { processScanResultsInternal(appContext, dedupeTracker.dedupe(Triple(c, g, m)), settings, allExistingMovies, allExistingComics, allExistingGallery, galleryByFolder, foldersModified, foundComicFolderUris) }
                                                         },
                                                         onFolderScanned = { folderCpUri, foundUris, scanCategory ->
+                                                            foundCategoryMediaUris?.addAll(foundUris.map { it.removeSuffix("/") })
                                                             mapMutex.withLock {
                                                                 reconcileFolderContents(
                                                                     context = appContext,
@@ -319,8 +331,10 @@ class ScannerViewModel @Inject constructor(
                                                         folderCache = folderCache,
                                                         updatedFolderCache = updatedFolderCache,
                                                         onItemsFound = { c, g, m ->
-                                                            mapMutex.withLock { processScanResultsInternal(appContext, dedupeTracker.dedupe(Triple(c, g, m)), settings, allExistingMovies, allExistingComics, allExistingGallery, galleryByFolder, foldersModified) }
-                                                        }
+                                                            mapMutex.withLock { processScanResultsInternal(appContext, dedupeTracker.dedupe(Triple(c, g, m)), settings, allExistingMovies, allExistingComics, allExistingGallery, galleryByFolder, foldersModified, foundComicFolderUris) }
+                                                        },
+                                                        skippedCacheFolders = skippedCategoryCacheFolders,
+                                                        foundMediaUris = foundCategoryMediaUris,
                                                     )
                                                 }
                                             } catch (e: Exception) {
@@ -344,6 +358,78 @@ class ScannerViewModel @Inject constructor(
                             for (folderGroup in orderedFolderGroups) {
                                 if (folderGroup.isNotEmpty() && !isScanCancelled) {
                                     scanFoldersInternal(folderGroup)
+                                }
+                            }
+                            if (!isScanCancelled) {
+                                val successfulRoots = folders.filter { it !in failedFolders }
+                                if (cat == "comics" && foundComicFolderUris != null) {
+                                    val missingKeys = findMissingComicKeysToPrune(
+                                        existingComicKeys = allExistingComics.keys,
+                                        successfulRootFolders = successfulRoots,
+                                        foundComicKeys = foundComicFolderUris,
+                                        skippedCacheFolders = skippedCategoryCacheFolders,
+                                        isManualRefresh = isManualRefresh,
+                                    )
+                                    if (missingKeys.isNotEmpty()) {
+                                        mapMutex.withLock {
+                                            missingKeys.forEach { key ->
+                                                val comic = allExistingComics.remove(key)
+                                                if (comic != null) {
+                                                    repository.deleteComic(appContext, comic)
+                                                    updatedFolderCache.remove(key)
+                                                    android.util.Log.i("ScannerViewModel", "Reconcile comics: removed deleted comic ${comic.title} ($key)")
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if (cat == "gallery" && foundCategoryMediaUris != null && successfulRoots.isNotEmpty()) {
+                                    val missingGallery = allExistingGallery.values.filter { item ->
+                                        val normUri = item.uri.removeSuffix("/")
+                                        val normFolder = item.folderUri.removeSuffix("/")
+                                        val belongsToRoot = successfulRoots.any { root ->
+                                            val r = normalizeRootFolderForPrefix(root)
+                                            isUnderFolderPrefix(normUri, r) || (normFolder.isNotEmpty() && isUnderFolderPrefix(normFolder, r))
+                                        }
+                                        belongsToRoot &&
+                                            normUri !in foundCategoryMediaUris &&
+                                            (isManualRefresh || skippedCategoryCacheFolders.none { skipped ->
+                                                isUnderFolderPrefix(normUri, skipped) || (normFolder.isNotEmpty() && isUnderFolderPrefix(normFolder, skipped))
+                                            })
+                                    }
+                                    if (missingGallery.isNotEmpty()) {
+                                        mapMutex.withLock {
+                                            repository.deleteGalleryItemsByIds(appContext, missingGallery.map { it.id })
+                                            missingGallery.forEach {
+                                                allExistingGallery.remove(it.uri)
+                                                foldersModified.add(MediaFolderIdentity.key(it.folderUri, it.uri))
+                                            }
+                                            android.util.Log.i("ScannerViewModel", "Reconcile gallery: removed ${missingGallery.size} deleted item(s)")
+                                        }
+                                    }
+                                } else if (cat == "movies" && foundCategoryMediaUris != null && successfulRoots.isNotEmpty()) {
+                                    val missingMovies = allExistingMovies.values.filter { movie ->
+                                        val normUri = movie.uri.removeSuffix("/")
+                                        val normFolder = movie.folderUri.removeSuffix("/")
+                                        val belongsToRoot = successfulRoots.any { root ->
+                                            val r = normalizeRootFolderForPrefix(root)
+                                            isUnderFolderPrefix(normUri, r) || (normFolder.isNotEmpty() && isUnderFolderPrefix(normFolder, r))
+                                        }
+                                        belongsToRoot &&
+                                            normUri !in foundCategoryMediaUris &&
+                                            (isManualRefresh || skippedCategoryCacheFolders.none { skipped ->
+                                                isUnderFolderPrefix(normUri, skipped) || (normFolder.isNotEmpty() && isUnderFolderPrefix(normFolder, skipped))
+                                            })
+                                    }
+                                    if (missingMovies.isNotEmpty()) {
+                                        mapMutex.withLock {
+                                            missingMovies.forEach { movie ->
+                                                repository.deleteMovie(appContext, movie)
+                                                allExistingMovies.remove(movie.uri)
+                                                foldersModified.add(MediaFolderIdentity.key(movie.folderUri, movie.uri))
+                                            }
+                                            android.util.Log.i("ScannerViewModel", "Reconcile movies: removed ${missingMovies.size} deleted item(s)")
+                                        }
+                                    }
                                 }
                             }
                             if (foldersModified.isNotEmpty()) {
@@ -485,6 +571,7 @@ class ScannerViewModel @Inject constructor(
         existingGallery: MutableMap<String, GalleryItem>,
         galleryByFolder: MutableMap<String, List<GalleryItem>>,
         foldersModified: MutableSet<String>? = null,
+        foundComicFolderUris: MutableSet<String>? = null,
     ) {
         val lang = settings.language
         if (results.second.isNotEmpty()) {
@@ -534,6 +621,7 @@ class ScannerViewModel @Inject constructor(
             results.first.forEach { scanned ->
                 checkScanControl(lang)
                 val normUri = scanned.folderUri.removeSuffix("/")
+                foundComicFolderUris?.add(normUri)
                 val folderUriPrefix = if (MediaUtils.isSmbUri(scanned.folderUri)) {
                     val cp = SmbScanner.toContentProviderUri(normUri)
                     if (cp.endsWith("/")) cp else "$cp/"
@@ -795,6 +883,46 @@ class ScannerViewModel @Inject constructor(
                         finishScan()
                     }
                 }
+            }
+        }
+    }
+
+    companion object {
+        internal fun isUnderFolderPrefix(candidateUri: String, folderPrefix: String): Boolean {
+            val normCandidate = candidateUri.removeSuffix("/")
+            val normPrefix = folderPrefix.removeSuffix("/")
+            return normCandidate == normPrefix ||
+                normCandidate.startsWith("$normPrefix/") ||
+                normCandidate.startsWith("$normPrefix%2F", ignoreCase = true)
+        }
+
+        internal fun normalizeRootFolderForPrefix(rootUri: String): String {
+            return if (rootUri.startsWith("/")) {
+                android.net.Uri.fromFile(File(rootUri)).toString().removeSuffix("/")
+            } else {
+                rootUri.removeSuffix("/")
+            }
+        }
+
+        internal fun findMissingComicKeysToPrune(
+            existingComicKeys: Collection<String>,
+            successfulRootFolders: Collection<String>,
+            foundComicKeys: Set<String>,
+            skippedCacheFolders: Set<String> = emptySet(),
+            isManualRefresh: Boolean = false,
+        ): List<String> {
+            if (successfulRootFolders.isEmpty()) return emptyList()
+            val normalizedRoots = successfulRootFolders.map { normalizeRootFolderForPrefix(it) }
+            val normalizedSkipped = skippedCacheFolders.map { it.removeSuffix("/") }
+            return existingComicKeys.filter { rawKey ->
+                val key = rawKey.removeSuffix("/")
+                val belongsToSuccessfulRoot = normalizedRoots.any { root -> isUnderFolderPrefix(key, root) }
+                if (!belongsToSuccessfulRoot) return@filter false
+                if (key in foundComicKeys) return@filter false
+                if (!isManualRefresh && normalizedSkipped.any { skipped -> isUnderFolderPrefix(key, skipped) }) {
+                    return@filter false
+                }
+                true
             }
         }
     }

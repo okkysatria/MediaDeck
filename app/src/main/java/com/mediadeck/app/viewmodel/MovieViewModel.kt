@@ -82,6 +82,7 @@ class MovieViewModel @Inject constructor(
         val folderName: String?,
     )
     private val _isSmbOnline = MutableStateFlow(value = true)
+    val isSmbOnline = _isSmbOnline.asStateFlow()
     private val offlineFilteredMovies: Flow<List<Movie>> = combine(
         repository.allMovies,
         repository.appSettings,
@@ -386,6 +387,18 @@ class MovieViewModel @Inject constructor(
                 .map { it.copy(lastPlayedPosition = 0) }
             if (toUpdate.isNotEmpty()) {
                 toUpdate.forEach { repository.updateMovie(it) }
+            }
+        }
+    }
+    fun openMovieById(movieId: Long, onNotFound: () -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val movie = repository.getMovieById(movieId)
+            withContext(Dispatchers.Main) {
+                if (movie != null) {
+                    openMovie(movie)
+                } else {
+                    onNotFound()
+                }
             }
         }
     }

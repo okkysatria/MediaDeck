@@ -87,9 +87,11 @@ object Routes {
     const val GALLERY = "gallery"
     const val MOVIES = "movies"
     const val SETTINGS = "settings"
-    const val COMIC_READER = "comic_reader"
-    const val VIDEO_PLAYER = "video_player"
+    const val COMIC_READER = "comic_reader/{comicId}"
+    const val VIDEO_PLAYER = "video_player/{movieId}"
     const val GALLERY_VIEWER = "gallery_viewer/{itemId}"
+    fun comicReader(id: Long) = "comic_reader/$id"
+    fun videoPlayer(id: Long) = "video_player/$id"
     fun galleryViewer(id: Long) = "gallery_viewer/$id"
 }
 
@@ -195,7 +197,7 @@ fun AppNavigationLayout(
                         scannerViewModel = scannerViewModel,
                         onOpenComic = { comic ->
                             comicViewModel.openComic(context, comic)
-                            navController.navigate(Routes.COMIC_READER)
+                            navController.navigate(Routes.comicReader(comic.id))
                         },
                         onNavigateToScan = { openScanSettings() },
                     )
@@ -214,7 +216,7 @@ fun AppNavigationLayout(
                         scannerViewModel = scannerViewModel,
                         onOpenMovie = { movie ->
                             movieViewModel.openMovie(movie)
-                            navController.navigate(Routes.VIDEO_PLAYER)
+                            navController.navigate(Routes.videoPlayer(movie.id))
                         },
                         onNavigateToScan = { openScanSettings() },
                     )
@@ -230,9 +232,10 @@ fun AppNavigationLayout(
                         showBackButton = topLevelHistory.size > 1,
                     )
                 }
-                composable(Routes.COMIC_READER) {
+                composable(Routes.COMIC_READER) { backStackEntry ->
+                    val comicId = backStackEntry.arguments?.getString("comicId")?.toLongOrNull()
                     val activeComic by comicViewModel.activeComic.collectAsState()
-                    if (activeComic != null) {
+                    if (activeComic != null && (comicId == null || activeComic?.id == comicId)) {
                         ComicReaderScreen(
                             viewModel = comicViewModel,
                             onClose = { navController.popBackStack() },
@@ -240,14 +243,27 @@ fun AppNavigationLayout(
                         DisposableEffect(Unit) {
                             onDispose { comicViewModel.closeComicReader() }
                         }
+                    } else if (comicId != null && comicId > 0L) {
+                        var notFound by remember { mutableStateOf(false) }
+                        LaunchedEffect(comicId) {
+                            comicViewModel.openComicById(context, comicId) { notFound = true }
+                        }
+                        if (notFound) {
+                            LoadingThenPop(navController, Routes.COMIC_READER)
+                        } else {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        }
                     } else {
                         LoadingThenPop(navController, Routes.COMIC_READER)
                     }
                 }
-                composable(Routes.VIDEO_PLAYER) {
+                composable(Routes.VIDEO_PLAYER) { backStackEntry ->
+                    val movieId = backStackEntry.arguments?.getString("movieId")?.toLongOrNull()
                     val activeMovie by movieViewModel.activeMovie.collectAsState()
                     val movie = activeMovie
-                    if (movie != null) {
+                    if (movie != null && (movieId == null || movie.id == movieId)) {
                         VideoPlayerScreen(
                             viewModel = movieViewModel,
                             movie = movie,
@@ -255,6 +271,18 @@ fun AppNavigationLayout(
                         )
                         DisposableEffect(Unit) {
                             onDispose { movieViewModel.closeMoviePlayer() }
+                        }
+                    } else if (movieId != null && movieId > 0L) {
+                        var notFound by remember { mutableStateOf(false) }
+                        LaunchedEffect(movieId) {
+                            movieViewModel.openMovieById(movieId) { notFound = true }
+                        }
+                        if (notFound) {
+                            LoadingThenPop(navController, Routes.VIDEO_PLAYER)
+                        } else {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
                         }
                     } else {
                         LoadingThenPop(navController, Routes.VIDEO_PLAYER)

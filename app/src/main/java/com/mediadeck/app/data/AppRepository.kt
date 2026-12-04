@@ -50,6 +50,7 @@ class AppRepository(
     }
     val allComics: Flow<List<Comic>> = comicDao.getAllComics()
     suspend fun getAllComicsDirect(): List<Comic> = comicDao.getAllComicsDirect()
+    suspend fun getComicById(id: Long): Comic? = comicDao.getComicById(id)
     suspend fun getComicPagesDirect(comicId: Long): List<ComicPage> = comicDao.getComicPagesDirect(comicId)
     suspend fun insertComics(comics: List<Comic>) = comicDao.insertComics(comics)
     suspend fun insertComicPages(pages: List<ComicPage>) = comicDao.insertComicPages(pages)
@@ -123,6 +124,7 @@ class AppRepository(
     }
     val allMovies: Flow<List<Movie>> = movieDao.getAllMovies()
     suspend fun getAllMoviesDirect(): List<Movie> = movieDao.getAllMoviesDirect()
+    suspend fun getMovieById(id: Long): Movie? = movieDao.getMovieById(id)
     suspend fun insertMovies(movies: List<Movie>): List<Long> = movieDao.insertMovies(movies)
     suspend fun updateMovie(movie: Movie) = movieDao.updateMovie(movie)
     suspend fun deleteMovie(context: Context, movie: Movie) {

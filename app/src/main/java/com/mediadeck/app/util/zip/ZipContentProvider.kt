@@ -16,6 +16,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 class ZipContentProvider : ContentProvider() {
@@ -48,32 +50,38 @@ class ZipContentProvider : ContentProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
         val zipFilePath = uri.path ?: return null
         val entryName = uri.getQueryParameter("entry") ?: return null
-        if (zipFilePath.contains("..")) {
-            Log.e("ZipContentProvider", "Security violation: path contains '..'")
+        if (!isSafeZipPath(zipFilePath)) {
+            Log.e("ZipContentProvider", "Security violation: invalid path traversal segment in $zipFilePath")
             return null
         }
         pruneCacheIfNecessary()
-        return runBlocking {
-            when (val result = pageExtractor.extractPage(zipFilePath, entryName)) {
-                is ExtractResult.Success -> {
-                    ParcelFileDescriptor.open(result.file, ParcelFileDescriptor.MODE_READ_ONLY)
-                }
-                is ExtractResult.NotFound -> {
-                    Log.e("ZipContentProvider", "Entry not found: $entryName in $zipFilePath")
-                    null
-                }
-                is ExtractResult.SourceMissing -> {
-                    Log.e("ZipContentProvider", "Zip file missing: $zipFilePath")
-                    null
-                }
-                is ExtractResult.Corrupted -> {
-                    Log.e("ZipContentProvider", "Zip or entry corrupted: $entryName")
-                    null
-                }
-                is ExtractResult.Error -> {
-                    Log.e("ZipContentProvider", "Extraction error: ${result.message}")
-                    null
-                }
+        val result = runBlocking {
+            withTimeoutOrNull(EXTRACT_TIMEOUT_MS) {
+                pageExtractor.extractPage(zipFilePath, entryName)
+            }
+        } ?: run {
+            Log.e("ZipContentProvider", "Timed out extracting $entryName from $zipFilePath")
+            return null
+        }
+        return when (result) {
+            is ExtractResult.Success -> {
+                ParcelFileDescriptor.open(result.file, ParcelFileDescriptor.MODE_READ_ONLY)
+            }
+            is ExtractResult.NotFound -> {
+                Log.e("ZipContentProvider", "Entry not found: $entryName in $zipFilePath")
+                null
+            }
+            is ExtractResult.SourceMissing -> {
+                Log.e("ZipContentProvider", "Zip file missing: $zipFilePath")
+                null
+            }
+            is ExtractResult.Corrupted -> {
+                Log.e("ZipContentProvider", "Zip or entry corrupted: $entryName")
+                null
+            }
+            is ExtractResult.Error -> {
+                Log.e("ZipContentProvider", "Extraction error: ${result.message}")
+                null
             }
         }
     }
@@ -98,7 +106,19 @@ class ZipContentProvider : ContentProvider() {
     override fun update(uri: Uri, v: ContentValues?, s: String?, sa: Array<out String>?): Int = 0
     companion object {
         const val AUTHORITY = "com.mediadeck.app.zipreader"
+        private const val EXTRACT_TIMEOUT_MS = 15_000L
         private val isPruning = AtomicBoolean(false)
+
+        internal fun isSafeZipPath(path: String): Boolean {
+            if (path.isBlank()) return false
+            val segments = path.split('/', '\\')
+            if (segments.any { it == ".." }) return false
+            return try {
+                File(path).canonicalPath.isNotEmpty()
+            } catch (_: Exception) {
+                false
+            }
+        }
         fun buildUri(zipPath: String, entryName: String): String {
             return Uri.Builder()
                 .scheme("content")

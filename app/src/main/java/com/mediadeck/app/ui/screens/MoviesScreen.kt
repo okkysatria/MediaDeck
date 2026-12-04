@@ -49,6 +49,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -94,20 +95,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mediadeck.app.data.movie.Movie
+import com.mediadeck.app.ui.components.ActiveFilterBanner
 import com.mediadeck.app.ui.components.AsyncThumbnailImage
 import com.mediadeck.app.ui.components.DeleteConfirmationDialog
 import com.mediadeck.app.ui.components.DraggableGridScrollbar
 import com.mediadeck.app.ui.components.FolderGroupCard
 import com.mediadeck.app.ui.components.FolderGroupListItem
-import com.mediadeck.app.ui.components.MediaDeckSideSheet
 import com.mediadeck.app.ui.components.MediaEmptyState
+import com.mediadeck.app.ui.components.MediaOptionsSideSheet
 import com.mediadeck.app.ui.components.MediaOverflowMenu
 import com.mediadeck.app.ui.components.MediaSelectionCountTitle
 import com.mediadeck.app.ui.components.MediaSelectionDeleteButton
 import com.mediadeck.app.ui.components.MediaSelectionExitButton
 import com.mediadeck.app.ui.components.ScanStatusCard
 import com.mediadeck.app.ui.components.SheetActionRow
-import com.mediadeck.app.ui.components.SheetSegmented
+import com.mediadeck.app.ui.components.SheetDivider
+import com.mediadeck.app.ui.components.SheetDropdownRow
+import com.mediadeck.app.ui.components.SheetSwitchRow
+import com.mediadeck.app.ui.components.SmbOfflineBanner
 import com.mediadeck.app.ui.components.movieInfoRows
 import com.mediadeck.app.ui.components.rememberBottomBarPadding
 import com.mediadeck.app.ui.theme.DeckDivider
@@ -144,6 +149,7 @@ fun MoviesScreen(
         selectedFolderName?.let { viewModel.onFolderVisited(context, it) }
     }
     val settings by viewModel.appSettings.collectAsState()
+    val isSmbOnline by viewModel.isSmbOnline.collectAsState()
     val scanProgress by scannerViewModel.scanProgress.collectAsState()
     val isScanActive by scannerViewModel.isScanActive.collectAsState()
     val isScanPaused by scannerViewModel.isScanPaused.collectAsState()
@@ -153,7 +159,6 @@ fun MoviesScreen(
     val tagCounts by viewModel.movieTagCounts.collectAsState()
     val isRefreshing = isManualRefreshing
     var showMainMenu by remember { mutableStateOf(false) }
-    var showSortDialog by remember { mutableStateOf(false) }
     var isTagsPanelExpanded by remember { mutableStateOf(false) }
     var isSearchingLocal by rememberSaveable { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
@@ -315,6 +320,7 @@ fun MoviesScreen(
                 folderShuffleSeed = kotlin.random.Random.nextInt()
                 scannerViewModel.autoScanLibrary(true, "movies")
             },
+            indicator = {},
             modifier = Modifier.fillMaxSize().padding(innerPadding),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -420,6 +426,23 @@ fun MoviesScreen(
                         onTogglePause = { scannerViewModel.togglePauseScan() },
                         onStopScan = { scannerViewModel.stopScan() }
                     )
+                }
+                if (activeTab != "all" || selectedTags.isNotEmpty()) {
+                    val filterLabel = when (activeTab) {
+                        "favorites" -> t("Favorites", "Favorit")
+                        "history" -> t("Recently Played", "Baru Diputar")
+                        else -> t("Filtered (${selectedTags.size} tag)", "Filter (${selectedTags.size} label)")
+                    }
+                    ActiveFilterBanner(
+                        label = filterLabel,
+                        onReset = {
+                            viewModel.setMovieTab("all")
+                            selectedTags.forEach { viewModel.toggleMovieTagFilter(it) }
+                        },
+                    )
+                }
+                if (settings.hideOfflineSmb && !isSmbOnline && settings.movieFolders.contains("smb://")) {
+                    SmbOfflineBanner(onOpenSettings = onNavigateToScan)
                 }
                 if (movies.isEmpty()) {
                     MediaEmptyState(
@@ -552,48 +575,71 @@ fun MoviesScreen(
         }
     }
     if (showMainMenu) {
-        MediaDeckSideSheet(
+        val sortOptions = listOf(
+            "name_asc" to t("Name (A-Z)", "Nama (A-Z)"),
+            "name_desc" to t("Name (Z-A)", "Nama (Z-A)"),
+            "date_desc" to t("Newest Added", "Terbaru Ditambahkan"),
+            "date_asc" to t("Oldest Added", "Terlama Ditambahkan"),
+            "size_desc" to t("Largest Size", "Ukuran Terbesar"),
+            "size_asc" to t("Smallest Size", "Ukuran Terkecil"),
+            "random" to t("Shuffle / Random", "Acak"),
+        )
+        val viewOptions = listOf(
+            "grid" to t("Grid", "Grid"),
+            "title_only" to t("List", "Daftar"),
+        )
+        MediaOptionsSideSheet(
             title = t("Movies Options", "Opsi Film"),
             onDismiss = { showMainMenu = false },
-        ) {
-            SheetSectionLabel(t("VIEW", "TAMPILAN"))
-            SheetSegmented(
-                options = listOf("grid" to t("Grid", "Grid"), "title_only" to t("List", "Daftar")),
-                selected = if (settings.layoutMode == "title_only") "title_only" else "grid",
-                onSelect = { viewModel.setLayoutMode(it) },
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SheetActionRow(
-                    icon = Icons.Outlined.Folder,
-                    label = t("Group by Folder", "Grup Folder"),
-                    onClick = { viewModel.setMovieGroupedByFolder(!isGroupedByFolder) },
-                    trailing = {
-                        Switch(
-                            checked = isGroupedByFolder,
-                            onCheckedChange = { viewModel.setMovieGroupedByFolder(it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = DeckOnAccent,
-                                checkedTrackColor = com.mediadeck.app.ui.theme.DeckAccentBlue,
-                                checkedBorderColor = com.mediadeck.app.ui.theme.DeckAccentBlue,
-                                uncheckedThumbColor = com.mediadeck.app.ui.theme.DeckTextSecondary,
-                                uncheckedTrackColor = com.mediadeck.app.ui.theme.DeckSurfaceVariant,
-                                uncheckedBorderColor = DeckDivider,
-                            ),
-                        )
+            viewAndSortContent = {
+                SheetDropdownRow(
+                    icon = Icons.Outlined.GridView,
+                    label = t("View Mode", "Mode Tampilan"),
+                    options = viewOptions,
+                    selectedKey = if (settings.layoutMode == "title_only") "title_only" else "grid",
+                    onSelect = { viewModel.setLayoutMode(it) },
+                )
+                SheetDivider()
+                SheetDropdownRow(
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    label = t("Sort By", "Urutkan"),
+                    options = sortOptions,
+                    selectedKey = sortOption,
+                    onSelect = { key ->
+                        viewModel.setMovieSort(key)
+                        if (key == "random") folderShuffleSeed = kotlin.random.Random.nextInt()
                     },
                 )
+                SheetDivider()
+                SheetSwitchRow(
+                    icon = Icons.Outlined.Folder,
+                    label = t("Group by Folder", "Grup Folder"),
+                    checked = isGroupedByFolder,
+                    onCheckedChange = { viewModel.setMovieGroupedByFolder(it) },
+                )
+            },
+            collectionContent = {
                 SheetActionRow(
                     icon = Icons.Outlined.FavoriteBorder,
                     label = t("Favorites", "Favorit"),
-                    onClick = { viewModel.setMovieTab("favorites"); showMainMenu = false },
+                    active = activeTab == "favorites",
+                    onClick = {
+                        viewModel.setMovieTab(if (activeTab == "favorites") "all" else "favorites")
+                        showMainMenu = false
+                    },
                 )
+                SheetDivider()
                 SheetActionRow(
                     icon = Icons.Outlined.History,
                     label = t("Recently Played", "Baru Diputar"),
-                    onClick = { viewModel.setMovieTab("history"); showMainMenu = false },
+                    active = activeTab == "history",
+                    onClick = {
+                        viewModel.setMovieTab(if (activeTab == "history") "all" else "history")
+                        showMainMenu = false
+                    },
                 )
                 if (activeTab == "history") {
+                    SheetDivider()
                     SheetActionRow(
                         icon = Icons.Outlined.History,
                         label = t("Clear History", "Hapus Riwayat"),
@@ -602,42 +648,21 @@ fun MoviesScreen(
                         onClick = { viewModel.clearAllMovieHistory(); showMainMenu = false },
                     )
                 }
-                SheetActionRow(
-                    icon = Icons.AutoMirrored.Filled.Sort,
-                    label = t("Sort By...", "Urutkan..."),
-                    onClick = { showMainMenu = false; showSortDialog = true },
-                )
+            },
+            actionsContent = {
                 SheetActionRow(
                     icon = Icons.Outlined.FilterAlt,
                     label = t("Filter Tags...", "Filter Label..."),
+                    active = isTagsPanelExpanded,
                     onClick = { isTagsPanelExpanded = !isTagsPanelExpanded; showMainMenu = false },
                 )
+                SheetDivider()
                 SheetActionRow(
                     icon = Icons.Outlined.CheckCircle,
                     label = t("Select Multiple", "Pilih Banyak"),
                     onClick = { viewModel.startMovieMultiSelect(); showMainMenu = false },
                 )
-            }
-        }
-    }
-    if (showSortDialog) {
-        val sortGroups = listOf(
-            listOf("name_asc" to t("Name (A-Z)", "Nama (A-Z)"), "name_desc" to t("Name (Z-A)", "Nama (Z-A)")),
-            listOf("date_desc" to t("Newest Added", "Terbaru Ditambahkan"), "date_asc" to t("Oldest Added", "Terlama Ditambahkan")),
-            listOf("size_desc" to t("Largest Size", "Ukuran Terbesar"), "size_asc" to t("Smallest Size", "Ukuran Terkecil")),
-            listOf("random" to t("Shuffle / Random", "Acak")),
-        )
-        MediaDeckSideSheet(
-            title = t("Sort Video", "Urutkan Video"),
-            currentSort = sortOption,
-            sortGroups = sortGroups,
-            onSortSelected = { key ->
-                viewModel.setMovieSort(key)
-                if (key == "random") folderShuffleSeed = kotlin.random.Random.nextInt()
-                showSortDialog = false
             },
-            onDismiss = { showSortDialog = false },
-            onBack = { showSortDialog = false; showMainMenu = true },
         )
     }
 }

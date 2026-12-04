@@ -12,6 +12,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.mediadeck.app.MainActivity
 import com.mediadeck.app.util.scan.ScanProgressFormatter
+import com.mediadeck.app.util.scan.ScannerStateManager
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -41,23 +42,37 @@ class MediaScannerService : Service() {
                 }
             } else {
                 val manager = context.getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
-                val pendingIntent = PendingIntent.getActivity(
-                    context,
-                    0,
-                    Intent(context, MainActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE
-                )
-                val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                    .setContentTitle("MediaDeck")
-                    .setContentText(compactText)
-                    .setSmallIcon(android.R.drawable.ic_popup_sync)
-                    .setContentIntent(pendingIntent)
-                    .setPriority(NotificationCompat.PRIORITY_LOW)
-                    .setOnlyAlertOnce(true)
-                    .setOngoing(true)
-                    .build()
-                manager?.notify(NOTIFICATION_ID, notification)
+                manager?.notify(NOTIFICATION_ID, buildNotification(context, compactText))
             }
+        }
+
+        private fun buildNotification(context: Context, text: String): android.app.Notification {
+            val compactContent = ScanProgressFormatter.compact(text)
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE,
+            )
+            val stopIntent = Intent(context, MediaScannerService::class.java).apply {
+                action = ACTION_STOP
+            }
+            val stopPendingIntent = PendingIntent.getService(
+                context,
+                1,
+                stopIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            return NotificationCompat.Builder(context, CHANNEL_ID)
+                .setContentTitle("MediaDeck")
+                .setContentText(compactContent)
+                .setSmallIcon(android.R.drawable.ic_popup_sync)
+                .setContentIntent(pendingIntent)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPendingIntent)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setOnlyAlertOnce(true)
+                .setOngoing(true)
+                .build()
         }
 
         fun stopService(context: Context) {
@@ -94,6 +109,7 @@ class MediaScannerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            ScannerStateManager.requestStop()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -125,24 +141,8 @@ class MediaScannerService : Service() {
         isServiceRunning = false
     }
 
-    private fun createNotification(content: String): android.app.Notification {
-        val compactContent = ScanProgressFormatter.compact(content)
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("MediaDeck")
-            .setContentText(compactContent)
-            .setSmallIcon(android.R.drawable.ic_popup_sync)
-            .setContentIntent(pendingIntent)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setOnlyAlertOnce(true)
-            .setOngoing(true)
-            .build()
-    }
+    private fun createNotification(content: String): android.app.Notification =
+        buildNotification(this, content)
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

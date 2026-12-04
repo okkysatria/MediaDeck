@@ -360,6 +360,9 @@ object SmbScanner {
                     )
                     onItemsFound?.invoke(listOf(comic), emptyList(), emptyList())
                     synchronized(comics) { comics.add(comic) }
+                } else {
+                    val comicStub = Comic(title = "", folderUri = folderUrlStr, coverUri = "", totalPages = filteredImages.size)
+                    onItemsFound?.invoke(listOf(comicStub), emptyList(), emptyList())
                 }
             } else if (!isRootComicFolder) {
                 val cpFolderUri = toContentProviderUri(folderUrlStr)

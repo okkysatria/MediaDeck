@@ -87,6 +87,7 @@ object LocalScanner {
         updatedFolderCache: MutableMap<String, Long> = java.util.concurrent.ConcurrentHashMap(),
         knownLastModified: Long = -1L,
         onItemsFound: (suspend (List<Comic>, List<GalleryItem>, List<Movie>) -> Unit)? = null,
+        skippedCacheFolders: MutableSet<String>? = null,
     ) {
         if (currentDepth > maxDepth) return
         checkControl()
@@ -95,6 +96,7 @@ object LocalScanner {
         val cachedMod = folderCache[folderUriStr]
         if (cachedMod != null && cachedMod == currentMod && currentMod > 0) {
             updatedFolderCache[folderUriStr] = currentMod
+            skippedCacheFolders?.add(folderUriStr.removeSuffix("/"))
             return
         }
         onProgress?.invoke(parentFolderName)
@@ -138,7 +140,7 @@ object LocalScanner {
                     checkControl()
                     batch.map { dir ->
                         launch {
-                            findComicFoldersFast(context, treeUri, dir.documentId, dir.name, comics, settings, currentDepth + 1, maxDepth, onProgress, checkControl, knownUris, folderCache, updatedFolderCache, dir.lastModified, onItemsFound)
+                            findComicFoldersFast(context, treeUri, dir.documentId, dir.name, comics, settings, currentDepth + 1, maxDepth, onProgress, checkControl, knownUris, folderCache, updatedFolderCache, dir.lastModified, onItemsFound, skippedCacheFolders)
                         }
                     }.joinAll()
                 }
@@ -161,6 +163,8 @@ object LocalScanner {
         updatedFolderCache: MutableMap<String, Long> = java.util.concurrent.ConcurrentHashMap(),
         knownLastModified: Long = -1L,
         onItemsFound: (suspend (List<Comic>, List<GalleryItem>, List<Movie>) -> Unit)? = null,
+        skippedCacheFolders: MutableSet<String>? = null,
+        foundMediaUris: MutableSet<String>? = null,
     ) {
         if (currentDepth > maxDepth) return
         checkControl()
@@ -169,6 +173,7 @@ object LocalScanner {
         val cachedMod = folderCache[folderUriStr]
         if (cachedMod != null && cachedMod == currentMod && currentMod > 0) {
             updatedFolderCache[folderUriStr] = currentMod
+            skippedCacheFolders?.add(folderUriStr.removeSuffix("/"))
             return
         }
         val children = listChildrenFast(context, treeUri, parentDocId)
@@ -177,11 +182,12 @@ object LocalScanner {
         val folderFoundItems = mutableListOf<GalleryItem>()
         for ((uriStr, _, name, mimeType, lastModified, size) in files) {
             if (name.startsWith("._")) continue
+            val isImage = MediaUtils.isImageMime(mimeType) || MediaUtils.isImageExt(MediaUtils.getFileExt(name))
+            if (isImage) foundMediaUris?.add(uriStr)
             if (knownUris.contains(uriStr)) continue
             checkControl()
             onProgress?.invoke(name)
-            val mime = mimeType
-            if (MediaUtils.isImageMime(mime) || MediaUtils.isImageExt(MediaUtils.getFileExt(name))) {
+            if (isImage) {
                 val parsed = parseNameMetadata(name, settings)
                 val item = GalleryItem(
                     uri = uriStr,
@@ -215,7 +221,7 @@ object LocalScanner {
                     checkControl()
                     batch.map { dir ->
                         launch {
-                            scanSafTreeForGalleryFast(context, treeUri, dir.documentId, dir.name, galleryItems, settings, currentDepth + 1, maxDepth, onProgress, checkControl, knownUris, folderCache, updatedFolderCache, dir.lastModified, onItemsFound)
+                            scanSafTreeForGalleryFast(context, treeUri, dir.documentId, dir.name, galleryItems, settings, currentDepth + 1, maxDepth, onProgress, checkControl, knownUris, folderCache, updatedFolderCache, dir.lastModified, onItemsFound, skippedCacheFolders, foundMediaUris)
                         }
                     }.joinAll()
                 }
@@ -238,6 +244,8 @@ object LocalScanner {
         updatedFolderCache: MutableMap<String, Long> = java.util.concurrent.ConcurrentHashMap(),
         knownLastModified: Long = -1L,
         onItemsFound: (suspend (List<Comic>, List<GalleryItem>, List<Movie>) -> Unit)? = null,
+        skippedCacheFolders: MutableSet<String>? = null,
+        foundMediaUris: MutableSet<String>? = null,
     ) {
         if (currentDepth > maxDepth) return
         checkControl()
@@ -246,6 +254,7 @@ object LocalScanner {
         val cachedMod = folderCache[folderUriStr]
         if (cachedMod != null && cachedMod == currentMod && currentMod > 0) {
             updatedFolderCache[folderUriStr] = currentMod
+            skippedCacheFolders?.add(folderUriStr.removeSuffix("/"))
             return
         }
         val children = listChildrenFast(context, treeUri, parentDocId)
@@ -254,11 +263,12 @@ object LocalScanner {
         val folderFoundItems = mutableListOf<Movie>()
         for ((uriStr, _, name, mimeType, lastModified, size) in files) {
             if (name.startsWith("._")) continue
+            val isVideo = MediaUtils.isVideoFile(name, mimeType)
+            if (isVideo) foundMediaUris?.add(uriStr)
             if (knownUris.contains(uriStr)) continue
             checkControl()
             onProgress?.invoke(name)
-            val mime = mimeType
-            if (MediaUtils.isVideoFile(name, mime)) {
+            if (isVideo) {
                 val parsed = parseNameMetadata(name, settings)
                 val movie = Movie(
                     title = parsed.title,
@@ -289,7 +299,7 @@ object LocalScanner {
                     checkControl()
                     batch.map { dir ->
                         launch {
-                            scanSafTreeForMoviesFast(context, treeUri, dir.documentId, dir.name, movies, settings, currentDepth + 1, maxDepth, onProgress, checkControl, knownUris, folderCache, updatedFolderCache, dir.lastModified, onItemsFound)
+                            scanSafTreeForMoviesFast(context, treeUri, dir.documentId, dir.name, movies, settings, currentDepth + 1, maxDepth, onProgress, checkControl, knownUris, folderCache, updatedFolderCache, dir.lastModified, onItemsFound, skippedCacheFolders, foundMediaUris)
                         }
                     }.joinAll()
                 }
@@ -307,6 +317,8 @@ object LocalScanner {
         folderCache: Map<String, Long> = emptyMap(),
         updatedFolderCache: MutableMap<String, Long> = java.util.concurrent.ConcurrentHashMap(),
         onItemsFound: (suspend (List<Comic>, List<GalleryItem>, List<Movie>) -> Unit)? = null,
+        skippedCacheFolders: MutableSet<String>? = null,
+        foundMediaUris: MutableSet<String>? = null,
     ): Triple<List<Comic>, List<GalleryItem>, List<Movie>> = withContext(Dispatchers.IO) {
         val comics = mutableListOf<Comic>()
         val galleryItems = mutableListOf<GalleryItem>()
@@ -323,9 +335,9 @@ object LocalScanner {
                     }
                 }
                 when (scanType) {
-                    "comics" -> findComicFoldersFast(context, treeUri, rootDocId, rootName, comics, settings, onProgress = onProgress, checkControl = checkControl, knownUris = knownUris, folderCache = folderCache, updatedFolderCache = updatedFolderCache, onItemsFound = onItemsFound)
-                    "gallery" -> scanSafTreeForGalleryFast(context, treeUri, rootDocId, rootName, galleryItems, settings, onProgress = onProgress, checkControl = checkControl, knownUris = knownUris, folderCache = folderCache, updatedFolderCache = updatedFolderCache, onItemsFound = onItemsFound)
-                    "movies" -> scanSafTreeForMoviesFast(context, treeUri, rootDocId, rootName, movies, settings, onProgress = onProgress, checkControl = checkControl, knownUris = knownUris, folderCache = folderCache, updatedFolderCache = updatedFolderCache, onItemsFound = onItemsFound)
+                    "comics" -> findComicFoldersFast(context, treeUri, rootDocId, rootName, comics, settings, onProgress = onProgress, checkControl = checkControl, knownUris = knownUris, folderCache = folderCache, updatedFolderCache = updatedFolderCache, onItemsFound = onItemsFound, skippedCacheFolders = skippedCacheFolders)
+                    "gallery" -> scanSafTreeForGalleryFast(context, treeUri, rootDocId, rootName, galleryItems, settings, onProgress = onProgress, checkControl = checkControl, knownUris = knownUris, folderCache = folderCache, updatedFolderCache = updatedFolderCache, onItemsFound = onItemsFound, skippedCacheFolders = skippedCacheFolders, foundMediaUris = foundMediaUris)
+                    "movies" -> scanSafTreeForMoviesFast(context, treeUri, rootDocId, rootName, movies, settings, onProgress = onProgress, checkControl = checkControl, knownUris = knownUris, folderCache = folderCache, updatedFolderCache = updatedFolderCache, onItemsFound = onItemsFound, skippedCacheFolders = skippedCacheFolders, foundMediaUris = foundMediaUris)
                     else -> {
                         scanSafTreeAllFast(context, treeUri, rootDocId, rootName, comics, galleryItems, movies, settings, onProgress = onProgress, checkControl = checkControl, knownUris = knownUris, folderCache = folderCache, updatedFolderCache = updatedFolderCache, onItemsFound = onItemsFound)
                     }
@@ -371,6 +383,7 @@ object LocalScanner {
         updatedFolderCache: MutableMap<String, Long> = java.util.concurrent.ConcurrentHashMap(),
         knownLastModified: Long = -1L,
         onItemsFound: (suspend (List<Comic>, List<GalleryItem>, List<Movie>) -> Unit)? = null,
+        skippedCacheFolders: MutableSet<String>? = null,
     ) {
         if (currentDepth > maxDepth) return
         checkControl()
@@ -379,6 +392,7 @@ object LocalScanner {
         val cachedMod = folderCache[folderUriStr]
         if (cachedMod != null && cachedMod == currentMod && currentMod > 0) {
             updatedFolderCache[folderUriStr] = currentMod
+            skippedCacheFolders?.add(folderUriStr.removeSuffix("/"))
             return
         }
         val children = listChildrenFast(context, treeUri, parentDocId)
@@ -594,6 +608,13 @@ object LocalScanner {
                 folderComics.add(comic)
                 synchronized(comics) {
                     comics.add(comic)
+                }
+            } else {
+                val imageCount = files.count { !it.isDirectory && MediaUtils.isImageExt(MediaUtils.getFileExt(it.name)) }
+                val comicStub = Comic(title = "", folderUri = folderUri, coverUri = "", totalPages = imageCount)
+                folderComics.add(comicStub)
+                synchronized(comics) {
+                    comics.add(comicStub)
                 }
             }
         }

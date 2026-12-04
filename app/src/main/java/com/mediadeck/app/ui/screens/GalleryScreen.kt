@@ -59,6 +59,8 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
@@ -114,21 +116,27 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.mediadeck.app.data.gallery.GalleryItem
 import com.mediadeck.app.data.settings.AppSettings
+import com.mediadeck.app.ui.components.ActiveFilterBanner
 import com.mediadeck.app.ui.components.AsyncThumbnailImage
 import com.mediadeck.app.ui.components.DeleteConfirmationDialog
 import com.mediadeck.app.ui.components.DraggableStaggeredGridScrollbar
 import com.mediadeck.app.ui.components.FolderGroupCard
 import com.mediadeck.app.ui.components.FolderGroupListItem
 import com.mediadeck.app.ui.components.MediaDeckHeader
-import com.mediadeck.app.ui.components.MediaDeckSideSheet
 import com.mediadeck.app.ui.components.MediaEmptyState
+import com.mediadeck.app.ui.components.MediaOptionsSideSheet
 import com.mediadeck.app.ui.components.MediaOverflowMenu
 import com.mediadeck.app.ui.components.MediaSelectionCountTitle
 import com.mediadeck.app.ui.components.MediaSelectionDeleteButton
 import com.mediadeck.app.ui.components.MediaSelectionExitButton
 import com.mediadeck.app.ui.components.ScanStatusCard
 import com.mediadeck.app.ui.components.SheetActionRow
+import com.mediadeck.app.ui.components.SheetDivider
+import com.mediadeck.app.ui.components.SheetDropdownRow
 import com.mediadeck.app.ui.components.SheetSegmented
+import com.mediadeck.app.ui.components.SheetSwitchRow
+import com.mediadeck.app.ui.components.SmbOfflineBanner
+import com.mediadeck.app.ui.screens.settings.SettingsSectionHeader
 import com.mediadeck.app.ui.components.galleryInfoRows
 import com.mediadeck.app.ui.components.rememberBottomBarPadding
 import com.mediadeck.app.ui.theme.DeckBadgeRed
@@ -149,7 +157,7 @@ import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.foundation.lazy.items as lazyRowItems
 
-private enum class GallerySheet { Options, Sort }
+private enum class GallerySheet { Options }
 
 
 private val InvalidFileNameChars = Regex("[\\\\/:*?\"<>|]")
@@ -325,6 +333,7 @@ fun GalleryScreen(
     val items by viewModel.filteredGalleryItems.collectAsState()
     val search by viewModel.gallerySearch.collectAsState()
     val settings by viewModel.appSettings.collectAsState()
+    val isSmbOnline by viewModel.isSmbOnline.collectAsState()
     val isGroupedByFolder by viewModel.isGalleryGroupedByFolder.collectAsState()
     val selectedFolderName by viewModel.selectedGalleryFolderName.collectAsState()
     val selectedIds by viewModel.selectedGalleryIds.collectAsState()
@@ -624,6 +633,7 @@ fun GalleryScreen(
                 }
                 scannerViewModel.autoScanLibrary(true, "gallery")
             },
+            indicator = {},
             modifier = Modifier.fillMaxSize().padding(innerPadding),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -651,6 +661,15 @@ fun GalleryScreen(
                     floatingScanStatus = settings.floatingScanStatus,
                 )
 
+                if (selectedTags.isNotEmpty()) {
+                    ActiveFilterBanner(
+                        label = t("Filtered (${selectedTags.size} tag)", "Filter (${selectedTags.size} label)"),
+                        onReset = { viewModel.clearTagFilter() },
+                    )
+                }
+                if (settings.hideOfflineSmb && !isSmbOnline && settings.galleryFolders.contains("smb://")) {
+                    SmbOfflineBanner(onOpenSettings = onNavigateToScan)
+                }
                 if (items.isEmpty()) {
                     val hasActiveFilter = search.isNotEmpty() || selectedTags.isNotEmpty() ||
                             selectedFolderName != null || isFavoriteFilterActive
@@ -785,27 +804,24 @@ fun GalleryScreen(
     }
 
 
-    if (activeSheet == GallerySheet.Sort) {
-        val sortGroups = listOf(
-            listOf("name_asc", "name_desc"),
-            listOf("date_desc", "date_asc"),
-            listOf("size_desc", "size_asc"),
-            listOf("random"),
-        ).map { group -> group.map { key -> key to sortLabels.getValue(key) } }
-        MediaDeckSideSheet(
-            title = t("Sort Gallery", "Urutkan Galeri"),
-            currentSort = sortOption,
-            sortGroups = sortGroups,
-            onSortSelected = { viewModel.setGallerySort(it); activeSheet = null },
-            onDismiss = { activeSheet = null },
-            onBack = { activeSheet = GallerySheet.Options },
-        )
-    } else if (activeSheet == GallerySheet.Options) {
-        MediaDeckSideSheet(
+    if (activeSheet == GallerySheet.Options) {
+        val sortOptions = listOf(
+            "name_asc",
+            "name_desc",
+            "date_desc",
+            "date_asc",
+            "size_desc",
+            "size_asc",
+            "random",
+        ).map { key -> key to sortLabels.getValue(key) }
+        val viewOptions = listOf("grid" to t("Grid", "Grid"), "title_only" to t("List", "Daftar"))
+        val gridStyleOptions = listOf("staggered" to t("Staggered", "Staggered"), "uniform" to t("Uniform", "Seragam"))
+
+        MediaOptionsSideSheet(
             title = t("Gallery Options", "Opsi Galeri"),
             onDismiss = { activeSheet = null },
-        ) {
-                SheetSectionLabel(t("Media type", "Jenis media"))
+            topContent = {
+                SettingsSectionHeader(t("Media Type", "Jenis Media"))
                 SheetSegmented(
                     options = listOf(
                         "all" to t("All", "Semua"),
@@ -815,56 +831,67 @@ fun GalleryScreen(
                     selected = galleryMediaType,
                     onSelect = viewModel::setGalleryMediaType,
                 )
-                SheetSectionLabel(t("View", "Tampilan"))
-                SheetSegmented(
-                    options = listOf("grid" to t("Grid", "Grid"), "title_only" to t("List", "Daftar")),
-                    selected = if (settings.layoutMode == "title_only") "title_only" else "grid",
+            },
+            viewAndSortContent = {
+                SheetDropdownRow(
+                    icon = Icons.Outlined.GridView,
+                    label = t("View Mode", "Mode Tampilan"),
+                    options = viewOptions,
+                    selectedKey = if (settings.layoutMode == "title_only") "title_only" else "grid",
                     onSelect = { viewModel.setLayoutMode(it) },
                 )
-                SheetSectionLabel(t("Grid style", "Gaya grid"))
-                SheetSegmented(
-                    options = listOf("staggered" to t("Staggered", "Staggered"), "uniform" to t("Uniform", "Seragam")),
-                    selected = if (settings.galleryGridType == "uniform") "uniform" else "staggered",
+                SheetDivider()
+                SheetDropdownRow(
+                    icon = Icons.Outlined.GridOn,
+                    label = t("Grid Style", "Gaya Grid"),
+                    options = gridStyleOptions,
+                    selectedKey = if (settings.galleryGridType == "uniform") "uniform" else "staggered",
                     onSelect = { viewModel.setGalleryGridType(it) },
                 )
-                Spacer(Modifier.height(20.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SheetActionRow(
-                        icon = Icons.Outlined.Folder,
-                        label = t("Group by Folder", "Grup Folder"),
-                        onClick = { viewModel.setGalleryGroupedByFolder(!isGroupedByFolder) },
-                        trailing = {
-                            Switch(checked = isGroupedByFolder, onCheckedChange = { viewModel.setGalleryGroupedByFolder(it) })
-                        },
-                    )
-                    SheetActionRow(
-                        icon = Icons.Outlined.FavoriteBorder,
-                        label = t("Favorites", "Favorit"),
-                        onClick = {
-                            val enabled = !isFavoriteFilterActive
-                            isFavoriteFilterActive = enabled
-                            viewModel.setGalleryFavoriteFilter(enabled)
-                            activeSheet = null
-                        },
-                        trailing = { Switch(checked = isFavoriteFilterActive, onCheckedChange = null) },
-                    )
-                    SheetActionRow(
-                        icon = Icons.AutoMirrored.Filled.Sort,
-                        label = t("Sort By...", "Urutkan"),
-                        onClick = { activeSheet = GallerySheet.Sort },
-                    )
-                    SheetActionRow(
-                        icon = Icons.Outlined.FilterAlt,
-                        label = t("Filter Tags...", "Filter Label"),
-                        onClick = { isTagsPanelExpanded = !isTagsPanelExpanded; activeSheet = null },
-                    )
-                    SheetActionRow(
-                        icon = Icons.Outlined.CheckCircle,
-                        label = t("Select Multiple", "Pilih Banyak"),
-                        onClick = { viewModel.startGalleryMultiSelect(); activeSheet = null },
-                    )
-                }
-        }
+                SheetDivider()
+                SheetDropdownRow(
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    label = t("Sort By", "Urutkan"),
+                    options = sortOptions,
+                    selectedKey = sortOption,
+                    onSelect = { viewModel.setGallerySort(it) },
+                )
+                SheetDivider()
+                SheetSwitchRow(
+                    icon = Icons.Outlined.Folder,
+                    label = t("Group by Folder", "Grup Folder"),
+                    checked = isGroupedByFolder,
+                    onCheckedChange = { viewModel.setGalleryGroupedByFolder(it) },
+                )
+            },
+            collectionContent = {
+                SheetActionRow(
+                    icon = Icons.Outlined.FavoriteBorder,
+                    label = t("Favorites", "Favorit"),
+                    active = isFavoriteFilterActive,
+                    onClick = {
+                        val enabled = !isFavoriteFilterActive
+                        isFavoriteFilterActive = enabled
+                        viewModel.setGalleryFavoriteFilter(enabled)
+                        activeSheet = null
+                    },
+                )
+            },
+            actionsContent = {
+                SheetActionRow(
+                    icon = Icons.Outlined.FilterAlt,
+                    label = t("Filter Tags...", "Filter Label..."),
+                    active = isTagsPanelExpanded,
+                    onClick = { isTagsPanelExpanded = !isTagsPanelExpanded; activeSheet = null },
+                )
+                SheetDivider()
+                SheetActionRow(
+                    icon = Icons.Outlined.CheckCircle,
+                    label = t("Select Multiple", "Pilih Banyak"),
+                    onClick = { viewModel.startGalleryMultiSelect(); activeSheet = null },
+                )
+            },
+        )
     }
 }
 

@@ -36,10 +36,12 @@ class VideoThumbnailHelperTest {
     assertNotEquals(original, changed)
   }
   @Test
-  fun cacheFilename_usesOneFileForAllDisplayContexts() {
+  fun cacheFilename_separatesExploreAndViewVariants() {
     val explore = VideoThumbnailHelper.getCacheFilename(1L, "explore")
     val view = VideoThumbnailHelper.getCacheFilename(1L, "view")
-    assertEquals(explore, view)
+    assertEquals("vthumb_v2_1.jpg", explore)
+    assertEquals("vthumb_v3_view_1.jpg", view)
+    assertNotEquals(explore, view)
   }
   @Test
   fun cacheFilename_defaultVariantMatchesExplore() {

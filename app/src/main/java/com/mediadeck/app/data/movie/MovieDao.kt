@@ -18,7 +18,7 @@ interface MovieDao {
     suspend fun getMovieById(id: Long): Movie?
     @Query("SELECT * FROM movies WHERE folderName = :folderName")
     suspend fun getMoviesByFolderName(folderName: String): List<Movie>
-    @Query("SELECT * FROM movies WHERE uri = :prefix OR uri LIKE :prefix || '/%'")
+    @Query("SELECT * FROM movies WHERE uri = :prefix OR uri LIKE :prefix || '/%' OR folderUri = :prefix OR folderUri LIKE :prefix || '/%'")
     suspend fun getMoviesByUriPrefixDirect(prefix: String): List<Movie>
     @Query("SELECT * FROM movies WHERE uri = :uri LIMIT 1")
     suspend fun getMovieByUri(uri: String): Movie?
@@ -46,6 +46,6 @@ interface MovieDao {
     suspend fun updateMovieMetadata(uri: String, duration: Long, resolution: String, hasThumbnail: Boolean)
     @Query("UPDATE movies SET lastPlayedPosition = 0")
     suspend fun resetAllMovieHistory()
-    @Query("DELETE FROM movies WHERE uri = :prefix OR uri LIKE :prefix || '/%'")
+    @Query("DELETE FROM movies WHERE uri = :prefix OR uri LIKE :prefix || '/%' OR folderUri = :prefix OR folderUri LIKE :prefix || '/%'")
     suspend fun deleteByUriPrefix(prefix: String)
 }

@@ -16,6 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 class SmbContentProvider : ContentProvider() {
@@ -24,8 +26,19 @@ class SmbContentProvider : ContentProvider() {
     private val scope = CoroutineScope(Dispatchers.IO)
     companion object {
         const val AUTHORITY = "com.mediadeck.app.smbprovider"
+        private const val OPEN_TIMEOUT_MS = 20_000L
         private val isPruning = AtomicBoolean(false)
         private val openFileSemaphore = kotlinx.coroutines.sync.Semaphore(16)
+
+        internal fun buildCacheKey(uriString: String): String {
+            return try {
+                val digest = MessageDigest.getInstance("SHA-256")
+                    .digest(uriString.toByteArray(Charsets.UTF_8))
+                "smb_" + digest.joinToString("") { "%02x".format(it) }
+            } catch (_: Exception) {
+                "smb_${uriString.hashCode()}"
+            }
+        }
     }
     @EntryPoint
     @InstallIn(SingletonComponent::class)
@@ -71,44 +84,46 @@ class SmbContentProvider : ContentProvider() {
             }
             val smbUrl = "smb://$path"
             Log.d("SmbContentProvider", "Opening: $smbUrl")
-            val cacheKey = "smb_" + uri.toString().hashCode()
+            val cacheKey = buildCacheKey(uri.toString())
             val cachedFile = cache.get(cacheKey)
             if (cachedFile != null && cachedFile.exists() && cachedFile.length() > 0L) {
                 return ParcelFileDescriptor.open(cachedFile, ParcelFileDescriptor.MODE_READ_ONLY)
             }
             pruneCacheIfNecessary()
-            val settings = runBlocking { repository.getSettingsDirect() }
             return runBlocking {
-                openFileSemaphore.withPermit {
-                    val doubleCheckFile = cache.get(cacheKey)
-                    if (doubleCheckFile != null && doubleCheckFile.exists() && doubleCheckFile.length() > 0L) {
-                        return@withPermit ParcelFileDescriptor.open(doubleCheckFile, ParcelFileDescriptor.MODE_READ_ONLY)
-                    }
-                    try {
-                        val smbFile = SmbConnectionManager.getSmbFile(context, smbUrl, settings)
-                        if (!smbFile.exists()) {
-                            Log.w("SmbContentProvider", "File not found: $smbUrl")
-                            return@withPermit null
+                withTimeoutOrNull(OPEN_TIMEOUT_MS) {
+                    val settings = repository.getSettingsDirect()
+                    openFileSemaphore.withPermit {
+                        val doubleCheckFile = cache.get(cacheKey)
+                        if (doubleCheckFile != null && doubleCheckFile.exists() && doubleCheckFile.length() > 0L) {
+                            return@withPermit ParcelFileDescriptor.open(doubleCheckFile, ParcelFileDescriptor.MODE_READ_ONLY)
                         }
-                        val fileSize = smbFile.length()
-                        val isVideo = getType(uri)?.startsWith("video") == true
-                        if (fileSize > 50 * 1024 * 1024L && isVideo) {
-                            Log.w("SmbContentProvider", "File too large for provider: $fileSize bytes")
-                            return@withPermit null
-                        }
-                        val resultFile = cache.put(cacheKey) { output ->
-                            smbFile.inputStream.use { input ->
-                                input.copyTo(output)
+                        try {
+                            val smbFile = SmbConnectionManager.getSmbFile(context, smbUrl, settings)
+                            if (!smbFile.exists()) {
+                                Log.w("SmbContentProvider", "File not found: $smbUrl")
+                                return@withPermit null
                             }
-                        }
-                        if (resultFile != null && resultFile.exists()) {
-                            ParcelFileDescriptor.open(resultFile, ParcelFileDescriptor.MODE_READ_ONLY)
-                        } else {
+                            val fileSize = smbFile.length()
+                            val isVideo = getType(uri)?.startsWith("video") == true
+                            if (fileSize > 50 * 1024 * 1024L && isVideo) {
+                                Log.w("SmbContentProvider", "Video exceeds 50 MB provider cache limit ($fileSize bytes); use SmbDataSource for streaming")
+                                return@withPermit null
+                            }
+                            val resultFile = cache.put(cacheKey) { output ->
+                                smbFile.inputStream.use { input ->
+                                    input.copyTo(output)
+                                }
+                            }
+                            if (resultFile != null && resultFile.exists()) {
+                                ParcelFileDescriptor.open(resultFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                            } else {
+                                null
+                            }
+                        } catch (e: Exception) {
+                            Log.e("SmbContentProvider", "Error reading $smbUrl: ${e.message}")
                             null
                         }
-                    } catch (e: Exception) {
-                        Log.e("SmbContentProvider", "Error reading $smbUrl: ${e.message}")
-                        null
                     }
                 }
             }

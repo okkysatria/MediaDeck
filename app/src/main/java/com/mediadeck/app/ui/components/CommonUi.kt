@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -1479,6 +1480,102 @@ fun ContinueHeroCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+fun ActiveFilterBanner(
+    label: String,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val lang = LocalLanguage.current
+    fun t(en: String, id: String) = translate(lang, en, id)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(DeckAccentPillBg)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = DeckAccentBlue,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(DeckAccentBlue.copy(alpha = 0.16f))
+                .clickable(onClick = onReset)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = null,
+                tint = DeckAccentBlue,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = t("Show All", "Tampilkan Semua"),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = DeckAccentBlue,
+            )
+        }
+    }
+}
+
+@Composable
+fun SmbOfflineBanner(
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val lang = LocalLanguage.current
+    fun t(en: String, id: String) = translate(lang, en, id)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(DeckSurface)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Default.CloudOff,
+            contentDescription = null,
+            tint = DeckTextSecondary,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = t("SMB server offline — network media hidden", "Server SMB offline — media jaringan disembunyikan"),
+            fontSize = 12.sp,
+            color = DeckTextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = t("Settings", "Pengaturan"),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = DeckAccentBlue,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onOpenSettings)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+        )
     }
 }
 

@@ -139,15 +139,46 @@ fun ScanSection(
     val dirLauncherComics = rememberFolderPicker(context, scannerViewModel, "comics")
     val dirLauncherGallery = rememberFolderPicker(context, scannerViewModel, "gallery")
     val dirLauncherMovies = rememberFolderPicker(context, scannerViewModel, "movies")
+    val comicFolders by scannerViewModel.comicFolders.collectAsState()
+    val galleryFolders by scannerViewModel.galleryFolders.collectAsState()
+    val movieFolders by scannerViewModel.movieFolders.collectAsState()
     Column(modifier = Modifier.fillMaxWidth()) {
         AnimatedVisibility(visible = scanProgress != null, enter = fadeIn(), exit = fadeOut()) {
-            ScanStatusCard(
-                scanProgress = scanProgress,
-                isScanActive = isScanActive,
-                isScanPaused = isScanPaused,
-                onTogglePause = { scannerViewModel.togglePauseScan() },
-                onStopScan = { scannerViewModel.stopScan() },
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                ScanStatusCard(
+                    scanProgress = scanProgress,
+                    isScanActive = isScanActive,
+                    isScanPaused = isScanPaused,
+                    onTogglePause = { scannerViewModel.togglePauseScan() },
+                    onStopScan = { scannerViewModel.stopScan() },
+                )
+                val targetLibraryRoute = when {
+                    comicFolders.isNotEmpty() -> "comics"
+                    galleryFolders.isNotEmpty() -> "gallery"
+                    movieFolders.isNotEmpty() -> "movies"
+                    else -> null
+                }
+                if (!isScanActive && targetLibraryRoute != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Text(
+                            text = t("Open Library ->", "Buka Pustaka ->"),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DeckAccentBlue,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(DeckAccentBlue.copy(alpha = 0.14f))
+                                .clickable { scannerViewModel.requestNavigation(targetLibraryRoute) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
         }
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -155,9 +186,6 @@ fun ScanSection(
         ) {
 
             var isManagedFoldersExpanded by remember { mutableStateOf(false) }
-            val comicFolders by scannerViewModel.comicFolders.collectAsState()
-            val galleryFolders by scannerViewModel.galleryFolders.collectAsState()
-            val movieFolders by scannerViewModel.movieFolders.collectAsState()
             val totalFolders = comicFolders.size + galleryFolders.size + movieFolders.size
             SettingsSectionHeader(t("Managed Folders", "Folder Terdaftar"))
             SettingsCard {

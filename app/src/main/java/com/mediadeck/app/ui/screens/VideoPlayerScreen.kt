@@ -69,6 +69,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Forward10
@@ -144,6 +145,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
@@ -285,6 +287,7 @@ fun VideoPlayerScreen(
     var delayedSubtitleText by remember { mutableStateOf<String?>(null) }
     var isDraggingSlider by remember { mutableStateOf(false) }
     var dragPosition by remember { mutableLongStateOf(0L) }
+    var playbackError by remember { mutableStateOf<String?>(null) }
     val moviesList by viewModel.allMovies.collectAsState()
     val videoPlaylist = remember(moviesList, movie) {
         val currentFolder = MediaFolderIdentity.key(movie.folderUri, movie.uri)
@@ -308,6 +311,7 @@ fun VideoPlayerScreen(
         duration = 0L
         isPlaying = false
         playbackState = Player.STATE_IDLE
+        playbackError = null
         audioTracks = emptyList()
         subtitleTracks = emptyList()
         showAudioDialog = false
@@ -444,6 +448,9 @@ fun VideoPlayerScreen(
             isSubtitleUriAccessible = { uri -> viewModel.isUriAccessible(context, uri) },
         )
         val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = error.localizedMessage ?: error.message ?: "Playback error"
+            }
             override fun onIsPlayingChanged(isPlayingChanged: Boolean) {
                 isPlaying = isPlayingChanged
             }
@@ -454,6 +461,7 @@ fun VideoPlayerScreen(
                 playbackState = state
                 when (state) {
                     Player.STATE_READY -> {
+                        playbackError = null
                         duration = exoPlayer.duration
                         val externalSubtitle = exoPlayer.currentMediaItem?.localConfiguration?.subtitleConfigurations?.lastOrNull()
                         val (audios, subs) = exoPlayer.currentTracks.toTrackLists(
@@ -600,9 +608,75 @@ fun VideoPlayerScreen(
         val isBuffering = playbackState == Player.STATE_BUFFERING
         val isIdle = playbackState == Player.STATE_IDLE
         val isEnded = playbackState == Player.STATE_ENDED
-        val showLoading = (isBuffering || (isIdle && player != null)) && !showResumeDialog
-        if ((player == null || showLoading) && !isEnded) {
+        val showLoading = (isBuffering || (isIdle && player != null)) && !showResumeDialog && playbackError == null
+        if ((player == null || showLoading) && !isEnded && playbackError == null) {
             LoadingOverlay()
+        }
+        if (playbackError != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.78f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.material3.Surface(
+                    modifier = Modifier
+                        .fillMaxWidth(0.86f)
+                        .widthIn(max = 360.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    color = com.mediadeck.app.ui.theme.DeckSurface,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudOff,
+                            contentDescription = null,
+                            tint = com.mediadeck.app.ui.theme.DeckBadgeRed,
+                            modifier = Modifier.size(44.dp),
+                        )
+                        Text(
+                            text = t("Failed to Play Video", "Gagal Memutar Video"),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = com.mediadeck.app.ui.theme.DeckTextPrimary,
+                        )
+                        Text(
+                            text = playbackError.orEmpty(),
+                            fontSize = 12.sp,
+                            color = com.mediadeck.app.ui.theme.DeckTextSecondary,
+                            maxLines = 3,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = { saveProgress(); onClose() },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(t("Close", "Tutup"), color = com.mediadeck.app.ui.theme.DeckTextPrimary)
+                            }
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    playbackError = null
+                                    player?.prepare()
+                                    player?.play()
+                                },
+                                modifier = Modifier.weight(1f),
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = com.mediadeck.app.ui.theme.DeckAccentBlue,
+                                    contentColor = Color.White,
+                                ),
+                            ) {
+                                Text(t("Try Again", "Coba Lagi"))
+                            }
+                        }
+                    }
+                }
+            }
         }
         if (isEnded) {
             EndedOverlay(

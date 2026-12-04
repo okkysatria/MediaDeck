@@ -144,6 +144,8 @@ import com.mediadeck.app.ui.components.DeleteConfirmationDialog
 import com.mediadeck.app.ui.components.MediaInfoBottomSheet
 import com.mediadeck.app.ui.components.ZoomableMediaBox
 import com.mediadeck.app.ui.components.galleryInfoRows
+import com.mediadeck.app.ui.theme.DeckAccentBlue
+import com.mediadeck.app.ui.theme.DeckBadgeRed
 import com.mediadeck.app.ui.theme.DeckDivider
 import com.mediadeck.app.util.i18n.t
 import com.mediadeck.app.util.media.MediaUtils
@@ -787,7 +789,7 @@ fun GalleryPageItem(
                             ),
                     loading = {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                            CircularProgressIndicator(color = DeckAccentBlue)
                         }
                     },
                     error = {
@@ -807,7 +809,7 @@ fun GalleryPageItem(
                                 Icon(
                                     imageVector = Icons.Default.CloudOff,
                                     contentDescription = t("Failed to Load Image", "Gagal Memuat Gambar"),
-                                    tint = MaterialTheme.colorScheme.error,
+                                    tint = DeckBadgeRed,
                                     modifier = Modifier.size(56.dp),
                                 )
                                 Text(

@@ -51,6 +51,7 @@ class ComicViewModel @Inject constructor(
     private val _isComicMultiSelectMode = MutableStateFlow(value = false)
     val isComicMultiSelectMode = _isComicMultiSelectMode.asStateFlow()
     private val _isSmbOnline = MutableStateFlow(value = true)
+    val isSmbOnline = _isSmbOnline.asStateFlow()
     private val _scrollIndex = MutableStateFlow(0)
     val scrollIndex = _scrollIndex.asStateFlow()
     private val _scrollOffset = MutableStateFlow(0)
@@ -378,6 +379,18 @@ class ComicViewModel @Inject constructor(
                 .map { it.copy(currentPage = 0, scrollOffset = 0, lastReadTime = 0, isCompleted = false) }
             if (toUpdate.isNotEmpty()) {
                 toUpdate.forEach { repository.updateComic(it) }
+            }
+        }
+    }
+    fun openComicById(context: Context, comicId: Long, onNotFound: () -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val comic = repository.getComicById(comicId)
+            withContext(Dispatchers.Main) {
+                if (comic != null) {
+                    openComic(context, comic)
+                } else {
+                    onNotFound()
+                }
             }
         }
     }

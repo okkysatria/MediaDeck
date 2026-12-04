@@ -55,8 +55,10 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -112,6 +114,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mediadeck.app.ui.theme.DeckAccentBlue
+import com.mediadeck.app.ui.theme.DeckBadgeRed
+import com.mediadeck.app.ui.theme.DeckSurface
+import com.mediadeck.app.ui.theme.DeckTextPrimary
+import com.mediadeck.app.ui.theme.DeckTextSecondary
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
@@ -122,7 +129,13 @@ import coil3.request.crossfade
 import com.mediadeck.app.data.comic.ComicPage
 import com.mediadeck.app.data.settings.AppSettings
 import com.mediadeck.app.ui.components.DraggableListScrollbar
+import com.mediadeck.app.ui.components.MediaDeckSideSheet
+import com.mediadeck.app.ui.components.SheetActionRow
+import com.mediadeck.app.ui.components.SheetDivider
+import com.mediadeck.app.ui.components.SheetDropdownRow
 import com.mediadeck.app.ui.components.ZoomableMediaBox
+import com.mediadeck.app.ui.screens.settings.SettingsCard
+import com.mediadeck.app.ui.screens.settings.SettingsSectionHeader
 import com.mediadeck.app.util.i18n.t
 import com.mediadeck.app.util.scan.ScannerStateManager
 import com.mediadeck.app.viewmodel.ComicViewModel
@@ -322,17 +335,17 @@ fun ComicReaderScreen(
                 if (comicLoadError != null) {
                     Card(
                         modifier = Modifier.fillMaxWidth(0.85f).padding(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.95f)),
+                        colors = CardDefaults.cardColors(containerColor = DeckSurface),
                     ) {
                         Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.CloudOff, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(48.dp))
-                            Text(t("Failed to Open Comic", "Gagal Membuka Komik"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                            Text(comicLoadError ?: "", fontSize = 12.sp, textAlign = TextAlign.Center)
+                            Icon(Icons.Default.CloudOff, null, tint = DeckBadgeRed, modifier = Modifier.size(48.dp))
+                            Text(t("Failed to Open Comic", "Gagal Membuka Komik"), fontWeight = FontWeight.Bold, color = DeckBadgeRed)
+                            Text(comicLoadError ?: "", fontSize = 12.sp, textAlign = TextAlign.Center, color = DeckTextSecondary)
                             Button(onClick = { activeComic?.let { viewModel.openComic(context, it) } }) { Text(t("Try Again", "Coba Lagi")) }
                         }
                     }
                 } else {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    CircularProgressIndicator(color = DeckAccentBlue)
                 }
             }
         } else {
@@ -512,14 +525,13 @@ fun ComicReaderScreen(
                 }
             }
         }
-        if (showDirectory || showSettings) {
+        if (showDirectory) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.6f))
                     .clickable {
                         showDirectory = false
-                        showSettings = false
                     }
             )
         }
@@ -587,108 +599,84 @@ fun ComicReaderScreen(
             }
         }
 
-        ReaderSidePanel(
-            visible = showSettings,
-            title = t("Reader Settings", "Pengaturan Pembaca"),
-            onClose = { showSettings = false },
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp),
+        if (showSettings) {
+            val pageEffectOptions = listOf(
+                "curl" to t("Page Curl", "Page Curl"),
+                "slide" to t("Slide", "Geser"),
+                "fade" to t("Fade", "Memudar"),
+            )
+            val directionOptions = listOf(
+                "ltr" to t("Left to right", "Kiri ke kanan"),
+                "rtl" to t("Right to left", "Kanan ke kiri"),
+            )
+            val labelOptions = listOf(
+                "filename" to t("Filename", "Nama file"),
+                "index" to t("Index", "Indeks"),
+            )
+            MediaDeckSideSheet(
+                title = t("Reader Settings", "Pengaturan Pembaca"),
+                onDismiss = { showSettings = false },
             ) {
-                Spacer(Modifier.height(8.dp))
-                val isReadLater = activeComic?.isReadLater == true
-                ReaderActionRow(
-                    icon = if (isReadLater) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
-                    text = if (isReadLater) t("Remove from Read Later", "Hapus dari Nanti Dibaca") else t("Read Later", "Nanti Dibaca"),
-                    onClick = { activeComic?.let { viewModel.toggleComicReadLater(it) } },
-                )
-                Spacer(Modifier.height(8.dp))
-                val isFavorite = activeComic?.isFavorite == true
-                ReaderActionRow(
-                    icon = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-                    text = if (isFavorite) t("Remove Favorite", "Hapus Favorit") else t("Add to Favorites", "Tambah ke Favorit"),
-                    onClick = { activeComic?.let { viewModel.toggleComicFavorite(it) } },
-                )
-
-                Spacer(Modifier.height(20.dp))
-                ReaderSectionLabel(t("PAGE EFFECT", "EFEK HALAMAN"))
-                Spacer(Modifier.height(8.dp))
-                ReaderSegmented(
-                    options = listOf(
-                        "curl" to t("Page Curl", "Page Curl"),
-                        "slide" to t("Slide", "Geser"),
-                        "fade" to t("Fade", "Memudar"),
-                    ),
-                    selected = settings.comicPageTransition,
-                    onSelect = { viewModel.setComicPageTransition(it) },
-                )
-
-                if (readerMode != "vertical") {
-                    Spacer(Modifier.height(20.dp))
-                    ReaderSectionLabel(t("READING DIRECTION", "ARAH MEMBACA"))
-                    Spacer(Modifier.height(8.dp))
-                    ReaderSegmented(
-                        options = listOf(
-                            false to t("Left to right", "Kiri ke kanan"),
-                            true to t("Right to left", "Kanan ke kiri"),
-                        ),
-                        selected = reversePages,
-                        onSelect = { reversePages = it },
+                SettingsSectionHeader(t("Collection", "Koleksi"))
+                SettingsCard {
+                    val isReadLater = activeComic?.isReadLater == true
+                    SheetActionRow(
+                        icon = if (isReadLater) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
+                        label = t("Read Later", "Nanti Dibaca"),
+                        active = isReadLater,
+                        onClick = { activeComic?.let { viewModel.toggleComicReadLater(it) } },
+                    )
+                    SheetDivider()
+                    val isFavorite = activeComic?.isFavorite == true
+                    SheetActionRow(
+                        icon = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                        label = t("Favorites", "Favorit"),
+                        active = isFavorite,
+                        onClick = { activeComic?.let { viewModel.toggleComicFavorite(it) } },
                     )
                 }
-
-                Spacer(Modifier.height(20.dp))
-                ReaderSectionLabel(t("PAGE LABEL", "LABEL HALAMAN"))
-                Spacer(Modifier.height(8.dp))
-                ReaderSegmented(
-                    options = listOf(
-                        "filename" to t("Filename", "Nama file"),
-                        "index" to t("Index", "Indeks"),
-                    ),
-                    selected = labelMode,
-                    onSelect = { labelMode = it },
-                )
-                Spacer(Modifier.height(16.dp))
-            }
-
-            Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = Color.Transparent,
-                border = BorderStroke(2.dp, ReaderDanger),
-                modifier = Modifier
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 12.dp, bottom = 20.dp)
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .clickable {
-                        pendingVolumeTarget = null
-                        animateJumpToPage = false
-                        resetProgressRequested = true
-                        jumpToPage = processedPages.firstOrNull()?.pageIndex
-                        showSettings = false
-                    },
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.RestartAlt,
-                        contentDescription = null,
-                        tint = ReaderDanger,
-                        modifier = Modifier.size(22.dp),
+                SettingsSectionHeader(t("Reader", "Pembaca"))
+                SettingsCard {
+                    SheetDropdownRow(
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                        label = t("Page Effect", "Efek Halaman"),
+                        options = pageEffectOptions,
+                        selectedKey = settings.comicPageTransition,
+                        onSelect = { viewModel.setComicPageTransition(it) },
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = t("Reset Progress", "Reset Progres"),
-                        color = ReaderDanger,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 16.sp,
+                    if (readerMode != "vertical") {
+                        SheetDivider()
+                        SheetDropdownRow(
+                            icon = Icons.Default.SwapHoriz,
+                            label = t("Reading Direction", "Arah Membaca"),
+                            options = directionOptions,
+                            selectedKey = if (reversePages) "rtl" else "ltr",
+                            onSelect = { reversePages = it == "rtl" },
+                        )
+                    }
+                    SheetDivider()
+                    SheetDropdownRow(
+                        icon = Icons.Outlined.Label,
+                        label = t("Page Label", "Label Halaman"),
+                        options = labelOptions,
+                        selectedKey = labelMode,
+                        onSelect = { labelMode = it },
+                    )
+                }
+                SettingsSectionHeader(t("Actions", "Aksi"))
+                SettingsCard {
+                    SheetActionRow(
+                        icon = Icons.Default.RestartAlt,
+                        label = t("Reset Progress", "Reset Progres"),
+                        tint = DeckBadgeRed,
+                        labelColor = DeckBadgeRed,
+                        onClick = {
+                            pendingVolumeTarget = null
+                            animateJumpToPage = false
+                            resetProgressRequested = true
+                            jumpToPage = processedPages.firstOrNull()?.pageIndex
+                            showSettings = false
+                        },
                     )
                 }
             }
@@ -834,7 +822,7 @@ fun VerticalReader(
                                     Modifier.fillMaxWidth().aspectRatio(0.7f).background(Color.Black),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                    CircularProgressIndicator(color = DeckAccentBlue)
                                 }
                             },
                             error = {
@@ -843,7 +831,7 @@ fun VerticalReader(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Icon(Icons.Default.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                        Icon(Icons.Default.CloudOff, contentDescription = null, tint = DeckBadgeRed)
                                         Text(t("Page failed to load", "Halaman gagal dimuat"), color = Color.White, fontSize = 12.sp)
                                         Button(onClick = { retryCount++ }) {
                                             Icon(Icons.Default.Refresh, contentDescription = null)
