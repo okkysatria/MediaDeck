@@ -142,7 +142,7 @@ fun SettingsCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = DeckSurface
+            containerColor = DeckSurface,
         ),
         elevation = CardDefaults.cardElevation(0.dp)
     ) {
@@ -186,8 +186,8 @@ fun SettingsToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = DeckAccentBlue, modifier = Modifier.size(18.dp))
+        icon?.let {
+            Icon(it, contentDescription = null, tint = DeckAccentBlue, modifier = Modifier.size(18.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = DeckTextPrimary)
@@ -278,7 +278,7 @@ fun SettingsOptionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        if (icon != null && !selected) {
+        if ((icon != null) && !selected) {
             Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = DeckAccentBlue, modifier = Modifier.size(20.dp))
             }
@@ -309,7 +309,7 @@ fun SettingsPickerRow(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(value = false) }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -361,26 +361,26 @@ fun SettingsPickerRow(
                 shadowElevation = 0.dp,
                 border = BorderStroke(1.dp, DeckTextSecondary.copy(alpha = 0.22f)),
             ) {
-                options.forEachIndexed { index, option ->
+                options.forEachIndexed { index, (label, selected, onSelect, subtitle) ->
                     DropdownMenuItem(
                         text = {
                             Column {
                                 Text(
-                                    text = option.label,
+                                    text = label,
                                     fontSize = 14.sp,
-                                    fontWeight = if (option.selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (option.selected) DeckAccentBlue else DeckTextPrimary,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) DeckAccentBlue else DeckTextPrimary,
                                 )
-                                if (option.subtitle != null) {
+                                subtitle?.let { sub ->
                                     Text(
-                                        text = option.subtitle,
+                                        text = sub,
                                         fontSize = 12.sp,
                                         color = DeckTextSecondary,
                                     )
                                 }
                             }
                         },
-                        trailingIcon = if (option.selected) {
+                        trailingIcon = if (selected) {
                             {
                                 Icon(
                                     imageVector = Icons.Default.Check,
@@ -392,7 +392,7 @@ fun SettingsPickerRow(
                         } else null,
                         onClick = {
                             expanded = false
-                            option.onSelect()
+                            onSelect()
                         },
                     )
                     if (index < options.lastIndex) {

@@ -18,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -54,9 +53,9 @@ class MainActivity : ComponentActivity() {
             if (intent?.action == ACTION_PIP_CONTROL) {
                 val controlType = intent.getIntExtra(EXTRA_CONTROL_TYPE, 0)
                 if (controlType == CONTROL_TYPE_PAUSE) {
-                    movieViewModel.setPlayerPlaying(false)
+                    movieViewModel.setPlayerPlaying(playing = false)
                 } else if (controlType == CONTROL_TYPE_PLAY) {
-                    movieViewModel.setPlayerPlaying(true)
+                    movieViewModel.setPlayerPlaying(playing = true)
                 }
                 updatePipParams()
             }
@@ -91,11 +90,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 while (true) {
-                    val s = settingsViewModel.appSettings.value
-                    val hasSmbConfigured = s.smbHost.isNotBlank() ||
-                        s.comicFolders.contains("smb://") ||
-                        s.galleryFolders.contains("smb://") ||
-                        s.movieFolders.contains("smb://")
+                    val hasSmbConfigured = with(settingsViewModel.appSettings.value) {
+                        smbHost.isNotBlank() ||
+                            comicFolders.contains("smb://") ||
+                            galleryFolders.contains("smb://") ||
+                            movieFolders.contains("smb://")
+                    }
                     if (hasSmbConfigured) {
                         settingsViewModel.checkSmbStatus()
                     }
@@ -104,19 +104,21 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            val settings by settingsViewModel.appSettings.collectAsState()
-            CompositionLocalProvider(LocalLanguage provides settings.language) {
-                MediaDeckTheme(themeName = settings.theme) {
+            val settingsState = settingsViewModel.appSettings.collectAsState()
+            val language = settingsState.value.language
+            val theme = settingsState.value.theme
+            CompositionLocalProvider(LocalLanguage provides language) {
+                MediaDeckTheme(themeName = theme) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.background
+                        color = MaterialTheme.colorScheme.background,
                     ) {
                         AppNavigationLayout(
                             comicViewModel = comicViewModel,
                             galleryViewModel = galleryViewModel,
                             movieViewModel = movieViewModel,
                             settingsViewModel = settingsViewModel,
-                            scannerViewModel = scannerViewModel
+                            scannerViewModel = scannerViewModel,
                         )
                     }
                 }
@@ -131,7 +133,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onUserLeaveHint() {
         val settings = settingsViewModel.appSettings.value
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && settings.enablePiP) {
+        if ((android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) && settings.enablePiP) {
             val isPipSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
             val isPlaying = movieViewModel.activeMovie.value != null
             val isPickingFile = movieViewModel.isPickingFile.value
@@ -173,9 +175,15 @@ class MainActivity : ComponentActivity() {
             title,
             pendingIntent
         )
-        return android.app.PictureInPictureParams.Builder()
+        val builder = android.app.PictureInPictureParams.Builder()
             .setActions(listOf(action))
-            .build()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            val shouldAutoEnter = settingsViewModel.appSettings.value.enablePiP &&
+                (movieViewModel.activeMovie.value != null) &&
+                !movieViewModel.isPickingFile.value
+            builder.setAutoEnterEnabled(shouldAutoEnter)
+        }
+        return builder.build()
     }
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean,

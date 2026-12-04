@@ -6,11 +6,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,13 +38,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
@@ -58,14 +53,12 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -98,7 +91,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
@@ -114,11 +106,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mediadeck.app.ui.theme.DeckAccentBlue
-import com.mediadeck.app.ui.theme.DeckBadgeRed
-import com.mediadeck.app.ui.theme.DeckSurface
-import com.mediadeck.app.ui.theme.DeckTextPrimary
-import com.mediadeck.app.ui.theme.DeckTextSecondary
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
@@ -136,6 +123,10 @@ import com.mediadeck.app.ui.components.SheetDropdownRow
 import com.mediadeck.app.ui.components.ZoomableMediaBox
 import com.mediadeck.app.ui.screens.settings.SettingsCard
 import com.mediadeck.app.ui.screens.settings.SettingsSectionHeader
+import com.mediadeck.app.ui.theme.DeckAccentBlue
+import com.mediadeck.app.ui.theme.DeckBadgeRed
+import com.mediadeck.app.ui.theme.DeckSurface
+import com.mediadeck.app.ui.theme.DeckTextSecondary
 import com.mediadeck.app.util.i18n.t
 import com.mediadeck.app.util.scan.ScannerStateManager
 import com.mediadeck.app.viewmodel.ComicViewModel
@@ -156,7 +147,6 @@ private val ReaderPanel = Color(0xFF131519)
 private val ReaderCurrentRow = Color(0xFF1D2A3C)
 private val ReaderOnAccent = Color(0xFF0B1B2E)
 private val ReaderMuted = Color(0xFFA0A5AF)
-private val ReaderDanger = Color(0xFFFF6B7A)
 
 
 private const val PROGRESS_SAVE_DELAY_MS = 250L
@@ -656,7 +646,7 @@ fun ComicReaderScreen(
                     }
                     SheetDivider()
                     SheetDropdownRow(
-                        icon = Icons.Outlined.Label,
+                        icon = Icons.AutoMirrored.Outlined.Label,
                         label = t("Page Label", "Label Halaman"),
                         options = labelOptions,
                         selectedKey = labelMode,
@@ -1965,81 +1955,14 @@ private fun DoublePageModeIcon(tint: Color) {
 
 
 @Composable
-private fun ReaderActionRow(icon: ImageVector, text: String, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = ReaderBar,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(imageVector = icon, contentDescription = null, tint = ReaderAccent, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(16.dp))
-            Text(text = text, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 16.sp)
-        }
-    }
-}
-
-@Composable
-private fun ReaderSectionLabel(text: String) {
-    Text(
-        text = text.uppercase(),
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = ReaderMuted,
-        letterSpacing = 1.sp,
-    )
-}
-
-@Composable
-private fun <T> ReaderSegmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(CircleShape)
-            .background(ReaderBar)
-            .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        options.forEach { (key, label) ->
-            val isSelected = key == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(if (isSelected) ReaderAccent else Color.Transparent)
-                    .clickable { onSelect(key) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    color = if (isSelected) ReaderOnAccent else Color.White,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                )
-            }
-        }
-    }
-}
-
-
-@Composable
 private fun BoxScope.ReaderSidePanel(
     visible: Boolean,
     title: String,
     onClose: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInHorizontally(initialOffsetX = { it }),
-        exit = slideOutHorizontally(targetOffsetX = { it }),
+    if (!visible) return
+    Box(
         modifier = Modifier
             .align(Alignment.CenterEnd)
             .fillMaxHeight()

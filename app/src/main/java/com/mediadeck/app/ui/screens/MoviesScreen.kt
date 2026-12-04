@@ -59,8 +59,6 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -556,9 +554,9 @@ fun MoviesScreen(
                             ) {
                                 items(movies, key = { it.id }) { movie ->
                                     if (isTitleOnly) {
-                                        MovieListItem(movie, isMultiSelect, onOpenMovie, viewModel, settings, onDelete = { movieToDelete = it; showDeleteConfirmDialog = true })
+                                        MovieListItem(movie, isMultiSelect, onOpenMovie, viewModel, onDelete = { movieToDelete = it; showDeleteConfirmDialog = true })
                                     } else {
-                                        MovieCard(movie, selectedIds.contains(movie.id), isMultiSelect, onOpenMovie, viewModel, settings, onDelete = { movieToDelete = it; showDeleteConfirmDialog = true })
+                                        MovieCard(movie, selectedIds.contains(movie.id), isMultiSelect, onOpenMovie, viewModel, onDelete = { movieToDelete = it; showDeleteConfirmDialog = true })
                                     }
                                 }
                             }
@@ -667,7 +665,7 @@ fun MoviesScreen(
     }
 }
 @Composable
-fun MovieCard(movie: Movie, isSelected: Boolean, isMultiSelect: Boolean, onOpenMovie: (Movie) -> Unit, viewModel: MovieViewModel, settings: com.mediadeck.app.data.settings.AppSettings, onDelete: (Movie) -> Unit) {
+fun MovieCard(movie: Movie, isSelected: Boolean, isMultiSelect: Boolean, onOpenMovie: (Movie) -> Unit, viewModel: MovieViewModel, onDelete: (Movie) -> Unit) {
     val context = LocalContext.current
 
     val durationText = if (movie.duration > 0L) com.mediadeck.app.util.media.MediaUtils.formatDuration(movie.duration) else ""
@@ -690,10 +688,8 @@ fun MovieCard(movie: Movie, isSelected: Boolean, isMultiSelect: Boolean, onOpenM
                 ),
         ) {
             AsyncThumbnailImage(
-                uriString = movie.uri,
                 mediaId = movie.id,
                 hasThumbnail = movie.hasThumbnail,
-                settings = settings,
                 thumbnailVariant = "movie",
                 showProcessingIndicator = true,
                 modifier = Modifier.fillMaxSize()
@@ -774,7 +770,7 @@ fun MovieCard(movie: Movie, isSelected: Boolean, isMultiSelect: Boolean, onOpenM
     }
 }
 @Composable
-fun MovieListItem(movie: Movie, isMultiSelect: Boolean, onOpenMovie: (Movie) -> Unit, viewModel: MovieViewModel, settings: com.mediadeck.app.data.settings.AppSettings, onDelete: (Movie) -> Unit) {
+fun MovieListItem(movie: Movie, isMultiSelect: Boolean, onOpenMovie: (Movie) -> Unit, viewModel: MovieViewModel, onDelete: (Movie) -> Unit) {
     val context = LocalContext.current
     val subtitle = listOfNotNull(
         movie.resolution.takeIf { it.isNotBlank() },
@@ -807,10 +803,8 @@ fun MovieListItem(movie: Movie, isMultiSelect: Boolean, onOpenMovie: (Movie) -> 
                 contentAlignment = Alignment.Center
             ) {
                 AsyncThumbnailImage(
-                    uriString = movie.uri,
                     mediaId = movie.id,
                     hasThumbnail = movie.hasThumbnail,
-                    settings = settings,
                     thumbnailVariant = "movie",
                     showProcessingIndicator = true,
                     modifier = Modifier.fillMaxSize()

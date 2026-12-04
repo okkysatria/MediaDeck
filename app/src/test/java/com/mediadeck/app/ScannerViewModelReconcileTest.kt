@@ -21,7 +21,6 @@ class ScannerViewModelReconcileTest {
         val smbKept = "smb://192.168.1.10/Share/Comics/KeptSmb"
         val smbDeleted = "smb://192.168.1.10/Share/Comics/DeletedSmb"
 
-        val failedRoot = "smb://192.168.1.10/Share/OfflineComics/"
         val offlineComic = "smb://192.168.1.10/Share/OfflineComics/StillThere"
 
         val result = ScannerViewModel.findMissingComicKeysToPrune(

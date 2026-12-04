@@ -73,7 +73,6 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -115,7 +114,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.mediadeck.app.data.gallery.GalleryItem
-import com.mediadeck.app.data.settings.AppSettings
 import com.mediadeck.app.ui.components.ActiveFilterBanner
 import com.mediadeck.app.ui.components.AsyncThumbnailImage
 import com.mediadeck.app.ui.components.DeleteConfirmationDialog
@@ -136,9 +134,9 @@ import com.mediadeck.app.ui.components.SheetDropdownRow
 import com.mediadeck.app.ui.components.SheetSegmented
 import com.mediadeck.app.ui.components.SheetSwitchRow
 import com.mediadeck.app.ui.components.SmbOfflineBanner
-import com.mediadeck.app.ui.screens.settings.SettingsSectionHeader
 import com.mediadeck.app.ui.components.galleryInfoRows
 import com.mediadeck.app.ui.components.rememberBottomBarPadding
+import com.mediadeck.app.ui.screens.settings.SettingsSectionHeader
 import com.mediadeck.app.ui.theme.DeckBadgeRed
 import com.mediadeck.app.util.i18n.t
 import com.mediadeck.app.util.media.MediaFolderIdentity
@@ -280,14 +278,9 @@ private fun buildFolderEntries(
     for ((key, list) in groups) {
         val first = list.first()
         val name = names[key].orEmpty()
-        var latest = Long.MIN_VALUE
-        var earliest = Long.MAX_VALUE
-        var total = 0L
-        for ((_, _, _, _, size, dateAdded, _, _, _, _, _, _, _, _) in list) {
-            if (dateAdded > latest) latest = dateAdded
-            if (dateAdded < earliest) earliest = dateAdded
-            total += size
-        }
+        val latest = list.maxOf { it.dateAdded }
+        val earliest = list.minOf { it.dateAdded }
+        val total = list.sumOf { it.size }
         val label = if ((nameCounts[name] ?: 0) > 1) {
             val parent = MediaFolderIdentity.parentDisplayName(first.folderUri, first.uri)
             if (parent != null) "$name ($parent)" else name
@@ -299,8 +292,8 @@ private fun buildFolderEntries(
                 sortName = name.lowercase(),
                 count = list.size,
                 covers = list.take(4),
-                latestDate = if (latest == Long.MIN_VALUE) 0L else latest,
-                earliestDate = if (earliest == Long.MAX_VALUE) 0L else earliest,
+                latestDate = latest,
+                earliestDate = earliest,
                 totalSize = total,
             )
         )
@@ -769,7 +762,6 @@ fun GalleryScreen(
                                             isMultiSelect = isMultiSelect,
                                             onOpenItem = stableOnOpenItem,
                                             viewModel = viewModel,
-                                            settings = settings,
                                             onDelete = onRequestDelete,
                                             onDownload = stableOnDownload,
                                             onFavorite = { viewModel.toggleGalleryFavorite(it) },
@@ -782,7 +774,6 @@ fun GalleryScreen(
                                             uniformGrid = isUniformGrid,
                                             onOpenItem = stableOnOpenItem,
                                             viewModel = viewModel,
-                                            settings = settings,
                                             onDelete = onRequestDelete,
                                             onDownload = stableOnDownload,
                                             onFavorite = { viewModel.toggleGalleryFavorite(it) },
@@ -998,7 +989,6 @@ fun GalleryCard(
     isMultiSelect: Boolean,
     onOpenItem: (Long) -> Unit,
     viewModel: GalleryViewModel,
-    settings: AppSettings,
     uniformGrid: Boolean = false,
     onDelete: (GalleryItem) -> Unit,
     onDownload: ((GalleryItem) -> Unit)? = null,
@@ -1014,7 +1004,6 @@ fun GalleryCard(
         isSelected = isSelected,
         isMultiSelect = isMultiSelect,
         uniformGrid = uniformGrid,
-        settings = settings,
         onOpenItem = onOpenItem,
         onToggleSelection = onToggleSelection,
         onStartMultiSelect = onStartMultiSelect,
@@ -1031,7 +1020,6 @@ private fun GalleryCardContent(
     isSelected: Boolean,
     isMultiSelect: Boolean,
     uniformGrid: Boolean,
-    settings: AppSettings,
     onOpenItem: (Long) -> Unit,
     onToggleSelection: (Long) -> Unit,
     onStartMultiSelect: (Long) -> Unit,
@@ -1065,10 +1053,8 @@ private fun GalleryCardContent(
             contentAlignment = Alignment.Center,
         ) {
             AsyncThumbnailImage(
-                uriString = item.uri,
                 mediaId = item.id,
                 hasThumbnail = item.hasThumbnail,
-                settings = settings,
                 thumbnailVariant = "gallery",
                 showProcessingIndicator = true,
                 modifier = Modifier.fillMaxSize(),
@@ -1156,7 +1142,6 @@ fun GalleryListItem(
     isMultiSelect: Boolean,
     onOpenItem: (Long) -> Unit,
     viewModel: GalleryViewModel,
-    settings: AppSettings,
     onDelete: (GalleryItem) -> Unit,
     onDownload: ((GalleryItem) -> Unit)? = null,
     onFavorite: ((GalleryItem) -> Unit)? = null,
@@ -1170,7 +1155,6 @@ fun GalleryListItem(
         item = item,
         isSelected = isSelected,
         isMultiSelect = isMultiSelect,
-        settings = settings,
         onOpenItem = onOpenItem,
         onToggleSelection = onToggleSelection,
         onStartMultiSelect = onStartMultiSelect,
@@ -1185,7 +1169,6 @@ private fun GalleryListItemContent(
     item: GalleryItem,
     isSelected: Boolean,
     isMultiSelect: Boolean,
-    settings: AppSettings,
     onOpenItem: (Long) -> Unit,
     onToggleSelection: (Long) -> Unit,
     onStartMultiSelect: (Long) -> Unit,
@@ -1229,10 +1212,8 @@ private fun GalleryListItemContent(
             Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection(item.id) })
         }
         AsyncThumbnailImage(
-            uriString = item.uri,
             mediaId = item.id,
             hasThumbnail = item.hasThumbnail,
-            settings = settings,
             thumbnailVariant = "gallery",
             showProcessingIndicator = true,
             modifier = Modifier.size(72.dp).clip(RoundedCornerShape(14.dp))
@@ -1276,14 +1257,3 @@ private fun GalleryListItemContent(
 }
 
 
-@Composable
-fun SheetSectionLabel(text: String) {
-    Text(
-        text.uppercase(),
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 1.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-    )
-}

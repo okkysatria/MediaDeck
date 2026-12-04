@@ -27,19 +27,19 @@ data class SmbFileItem(
 object SmbScanner {
     private suspend fun <T> interruptibleSmbCall(block: () -> T): T =
         runInterruptible(Dispatchers.IO, block)
-    private suspend fun <T> smbMetadataOr(defaultValue: T, block: () -> T): T = try {
+    private suspend fun smbMetadataOrZero(block: () -> Long): Long = try {
         interruptibleSmbCall(block)
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (_: Exception) {
-        defaultValue
+        0L
     }
     private suspend fun isSmbDirectory(file: SmbFile): Boolean =
         interruptibleSmbCall { file.isDirectory }
     private suspend fun smbFileLength(file: SmbFile): Long =
-        smbMetadataOr(0L) { file.length() }
+        smbMetadataOrZero { file.length() }
     private suspend fun smbLastModified(file: SmbFile): Long =
-        smbMetadataOr(0L) { file.lastModified() }
+        smbMetadataOrZero { file.lastModified() }
     fun toContentProviderUri(smbUrl: String): String {
         var path = smbUrl.removePrefix("smb://")
         val atIndex = path.indexOf('@')

@@ -94,7 +94,7 @@ object LocalScanner {
         val folderUriStr = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId).toString()
         val currentMod = if (knownLastModified != -1L) knownLastModified else getFolderLastModified(context, treeUri, parentDocId)
         val cachedMod = folderCache[folderUriStr]
-        if (cachedMod != null && cachedMod == currentMod && currentMod > 0) {
+        if ((cachedMod != null && cachedMod == currentMod) && currentMod > 0) {
             updatedFolderCache[folderUriStr] = currentMod
             skippedCacheFolders?.add(folderUriStr.removeSuffix("/"))
             return
@@ -171,7 +171,7 @@ object LocalScanner {
         val folderUriStr = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId).toString()
         val currentMod = if (knownLastModified != -1L) knownLastModified else getFolderLastModified(context, treeUri, parentDocId)
         val cachedMod = folderCache[folderUriStr]
-        if (cachedMod != null && cachedMod == currentMod && currentMod > 0) {
+        if ((cachedMod != null && cachedMod == currentMod) && currentMod > 0) {
             updatedFolderCache[folderUriStr] = currentMod
             skippedCacheFolders?.add(folderUriStr.removeSuffix("/"))
             return
@@ -180,21 +180,21 @@ object LocalScanner {
         val files = children.filter { !it.mimeType.equals(other = DocumentsContract.Document.MIME_TYPE_DIR, ignoreCase = true) }
         val dirs = children.filter { it.mimeType.equals(other = DocumentsContract.Document.MIME_TYPE_DIR, ignoreCase = true) }
         val folderFoundItems = mutableListOf<GalleryItem>()
-        for ((uriStr, _, name, mimeType, lastModified, size) in files) {
-            if (name.startsWith("._")) continue
-            val isImage = MediaUtils.isImageMime(mimeType) || MediaUtils.isImageExt(MediaUtils.getFileExt(name))
-            if (isImage) foundMediaUris?.add(uriStr)
-            if (knownUris.contains(uriStr)) continue
+        for (doc in files) {
+            if (doc.name.startsWith("._")) continue
+            val isImage = MediaUtils.isImageMime(doc.mimeType) || MediaUtils.isImageExt(MediaUtils.getFileExt(doc.name))
+            if (isImage) foundMediaUris?.add(doc.uriStr)
+            if (knownUris.contains(doc.uriStr)) continue
             checkControl()
-            onProgress?.invoke(name)
+            onProgress?.invoke(doc.name)
             if (isImage) {
-                val parsed = parseNameMetadata(name, settings)
+                val parsed = parseNameMetadata(doc.name, settings)
                 val item = GalleryItem(
-                    uri = uriStr,
+                    uri = doc.uriStr,
                     name = parsed.title,
-                    mimeType = MediaUtils.getMimeTypeFromExt(MediaUtils.getFileExt(name)),
-                    size = size,
-                    dateAdded = lastModified,
+                    mimeType = MediaUtils.getMimeTypeFromExt(MediaUtils.getFileExt(doc.name)),
+                    size = doc.size,
+                    dateAdded = doc.lastModified,
                     folderName = parentFolderName,
                     folderUri = folderUriStr,
                     tags = parsed.tags.joinToString(","),
@@ -252,7 +252,7 @@ object LocalScanner {
         val folderUriStr = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId).toString()
         val currentMod = if (knownLastModified != -1L) knownLastModified else getFolderLastModified(context, treeUri, parentDocId)
         val cachedMod = folderCache[folderUriStr]
-        if (cachedMod != null && cachedMod == currentMod && currentMod > 0) {
+        if ((cachedMod != null && cachedMod == currentMod) && currentMod > 0) {
             updatedFolderCache[folderUriStr] = currentMod
             skippedCacheFolders?.add(folderUriStr.removeSuffix("/"))
             return
@@ -342,8 +342,9 @@ object LocalScanner {
                         scanSafTreeAllFast(context, treeUri, rootDocId, rootName, comics, galleryItems, movies, settings, onProgress = onProgress, checkControl = checkControl, knownUris = knownUris, folderCache = folderCache, updatedFolderCache = updatedFolderCache, onItemsFound = onItemsFound)
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 android.util.Log.e("LocalScanner", "Gagal memindai folder SAF: $folderPathOrUri", e)
                 throw e
             }
@@ -390,7 +391,7 @@ object LocalScanner {
         val folderUriStr = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId).toString()
         val currentMod = if (knownLastModified != -1L) knownLastModified else getFolderLastModified(context, treeUri, parentDocId)
         val cachedMod = folderCache[folderUriStr]
-        if (cachedMod != null && cachedMod == currentMod && currentMod > 0) {
+        if ((cachedMod != null && cachedMod == currentMod) && currentMod > 0) {
             updatedFolderCache[folderUriStr] = currentMod
             skippedCacheFolders?.add(folderUriStr.removeSuffix("/"))
             return
@@ -402,7 +403,7 @@ object LocalScanner {
         val folderMovies = mutableListOf<Movie>()
         for (item in children) {
             checkControl()
-            if (item.mimeType.equals(DocumentsContract.Document.MIME_TYPE_DIR, true)) {
+            if (item.mimeType.equals(other = DocumentsContract.Document.MIME_TYPE_DIR, ignoreCase = true)) {
                 subDirs.add(item)
             } else {
                 val isImage = MediaUtils.isImageMime(item.mimeType) || MediaUtils.isImageExt(MediaUtils.getFileExt(item.name))
@@ -513,7 +514,7 @@ object LocalScanner {
         val folderUri = Uri.fromFile(dir).toString()
         val currentMod = dir.lastModified()
         val cachedMod = folderCache[folderUri]
-        if (cachedMod != null && cachedMod == currentMod && currentMod > 0) {
+        if ((cachedMod != null && cachedMod == currentMod) && currentMod > 0) {
             updatedFolderCache[folderUri] = currentMod
             return
         }
@@ -706,7 +707,7 @@ object LocalScanner {
                     val item = GalleryItem(
                         uri = Uri.fromFile(file).toString(),
                         name = parsed.title,
-                        mimeType = if (MediaUtils.isVideoFile(name)) "video/${ext}" else MediaUtils.getMimeTypeFromExt(ext),
+                        mimeType = if (MediaUtils.isVideoFile(name)) "video/$ext" else MediaUtils.getMimeTypeFromExt(ext),
                         size = file.length(),
                         dateAdded = file.lastModified(),
                         folderName = dir.name,
@@ -830,10 +831,10 @@ object LocalScanner {
             }.toMap()
             val rawTitle = values["title"].orEmpty()
             val episode = values["episode"].orEmpty()
-            val fullTitle = listOf(rawTitle, episode).filter { it.isNotBlank() }.joinToString(" - ")
-            val (numericId, cleanTitle) = extractIdAndClean(fullTitle)
-            parsedId = values["id"].orEmpty().ifBlank { numericId }
-            parsedTitle = if (stripId) cleanTitle else fullTitle
+            val fullTitle = sequenceOf(rawTitle, episode).filter { it.isNotBlank() }.joinToString(" - ")
+            val idAndTitle = extractIdAndClean(fullTitle)
+            parsedId = values["id"].orEmpty().ifBlank { idAndTitle.first }
+            parsedTitle = if (stripId) idAndTitle.second else fullTitle
             values["tags"]?.let(::processTags)
             return true
         }
@@ -976,7 +977,7 @@ object LocalScanner {
                                 pageIndex = pIdx++,
                                 pageUri = file.uriStr,
                                 pageName = file.name,
-                            )
+                            ),
                         )
                     }
             } catch (e: Exception) {

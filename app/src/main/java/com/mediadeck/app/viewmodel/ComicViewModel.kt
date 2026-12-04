@@ -70,10 +70,10 @@ class ComicViewModel @Inject constructor(
     )
     private val offlineFilteredComics: Flow<List<Comic>> = combine(
         repository.allComics,
-        repository.appSettings,
+        repository.appSettings.map { it.hideOfflineSmb },
         _isSmbOnline,
-    ) { items, settings, smbOnline ->
-        if (settings.hideOfflineSmb && !smbOnline) {
+    ) { items, hideOfflineSmb, smbOnline ->
+        if (hideOfflineSmb && !smbOnline) {
             items.filter { !com.mediadeck.app.util.media.MediaUtils.isSmbUri(it.folderUri) }
         } else {
             items
@@ -89,7 +89,7 @@ class ComicViewModel @Inject constructor(
             _shuffledComics,
         ) { search, tab, sort, tags, shuffled ->
             ComicFilters(search, tab, sort, tags, shuffled)
-        }
+        },
     ) { items, filters ->
         if (items.isEmpty()) return@combine emptyList()
         var list = items
@@ -171,7 +171,9 @@ class ComicViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val heroComic: StateFlow<Comic?> = repository.allComics
         .map { items ->
-            val lastRead = items.filter { it.currentPage > 0 || it.lastReadTime > 0 }.maxByOrNull { it.lastReadTime }
+            val lastRead = items.asSequence()
+                .filter { (it.currentPage > 0) || (it.lastReadTime > 0) }
+                .maxByOrNull { it.lastReadTime }
             lastRead ?: items.filter { it.isFavorite }.maxByOrNull { it.dateAdded } ?: items.maxByOrNull { it.dateAdded }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -181,7 +183,7 @@ class ComicViewModel @Inject constructor(
     val activeComicPages = _activeComicPages.asStateFlow()
     private val _comicLoadError = MutableStateFlow<String?>(null)
     val comicLoadError = _comicLoadError.asStateFlow()
-    private val _isComicLoading = MutableStateFlow(false)
+    private val _isComicLoading = MutableStateFlow(value = false)
     private val refreshingComicIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
     fun refreshComicMetadata(context: Context, comic: Comic, force: Boolean = false) {
         if (!force && (comic.totalPages > 0) && (comic.coverUri.isNotEmpty())) return
@@ -303,7 +305,7 @@ class ComicViewModel @Inject constructor(
     }
     fun startComicMultiSelect(initialId: Long? = null) {
         _isComicMultiSelectMode.value = true
-        _selectedComicIds.value = if (initialId != null) setOf(initialId) else emptySet()
+        _selectedComicIds.value = initialId?.let(::setOf) ?: emptySet()
     }
     fun clearComicSelection() {
         _isComicMultiSelectMode.value = false

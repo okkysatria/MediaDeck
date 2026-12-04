@@ -19,6 +19,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.milliseconds
 
 class ZipContentProvider : ContentProvider() {
     private lateinit var pageExtractor: PageExtractor
@@ -56,7 +58,7 @@ class ZipContentProvider : ContentProvider() {
         }
         pruneCacheIfNecessary()
         val result = runBlocking {
-            withTimeoutOrNull(EXTRACT_TIMEOUT_MS) {
+            withTimeoutOrNull(15.seconds) {
                 pageExtractor.extractPage(zipFilePath, entryName)
             }
         } ?: run {
@@ -106,14 +108,12 @@ class ZipContentProvider : ContentProvider() {
     override fun update(uri: Uri, v: ContentValues?, s: String?, sa: Array<out String>?): Int = 0
     companion object {
         const val AUTHORITY = "com.mediadeck.app.zipreader"
-        private const val EXTRACT_TIMEOUT_MS = 15_000L
         private val isPruning = AtomicBoolean(false)
 
         internal fun isSafeZipPath(path: String): Boolean {
             if (path.isBlank()) return false
             val segments = path.split('/', '\\')
-            if (segments.any { it == ".." }) return false
-            return try {
+            return !segments.any { it == ".." } && try {
                 File(path).canonicalPath.isNotEmpty()
             } catch (_: Exception) {
                 false

@@ -1,10 +1,5 @@
 package com.mediadeck.app.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,7 +43,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +68,7 @@ import com.mediadeck.app.ui.theme.DeckAccentBlue
 import com.mediadeck.app.ui.theme.DeckAccentPillBg
 import com.mediadeck.app.ui.theme.DeckBackground
 import com.mediadeck.app.ui.theme.DeckDivider
+import com.mediadeck.app.ui.theme.DeckOnAccent
 import com.mediadeck.app.ui.theme.DeckSurface
 import com.mediadeck.app.ui.theme.DeckTextPrimary
 import com.mediadeck.app.ui.theme.DeckTextSecondary
@@ -93,8 +88,6 @@ fun MediaDeckSideSheet(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        var visible by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { visible = true }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -105,25 +98,16 @@ fun MediaDeckSideSheet(
                     onClick = onDismiss,
                 ),
         ) {
-            AnimatedVisibility(
-                visible = visible,
+            Surface(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
                     .fillMaxWidth(0.86f)
-                    .widthIn(min = 280.dp, max = 380.dp),
-                enter = slideInHorizontally(
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                    initialOffsetX = { it },
-                ) + fadeIn(animationSpec = tween(durationMillis = 160)),
+                    .widthIn(min = 280.dp, max = 380.dp)
+                    .pointerInput(Unit) { detectTapGestures { } },
+                shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
+                color = DeckBackground,
             ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(Unit) { detectTapGestures { } },
-                    shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
-                    color = DeckBackground,
-                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -207,7 +191,6 @@ fun MediaDeckSideSheet(
             }
         }
     }
-}
 
 @Composable
 fun SheetDivider() {
@@ -223,27 +206,26 @@ fun SheetSegmented(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(DeckSurface)
-            .padding(4.dp),
+            .padding(3.dp),
     ) {
         options.forEach { (key, label) ->
             val isSelected = key == selected
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 38.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(17.dp))
                     .background(if (isSelected) DeckAccentBlue else Color.Transparent)
-                    .clickable { onSelect(key) }
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .clickable { onSelect(key) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isSelected) Color.White else DeckTextSecondary,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) DeckOnAccent else DeckTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -30,7 +30,7 @@ fun galleryInfoRows(item: GalleryItem): List<Pair<String, String>> = listOf(
     t("Format", "Format") to MediaUtils.getFileExt(item.uri).uppercase()
         .ifBlank { item.mimeType.substringAfter('/', "").uppercase().ifBlank { "—" } },
     t("Size", "Ukuran") to MediaFormatters.fileSize(item.size),
-    t("Resolution", "Resolusi") to if (item.width > 0 && item.height > 0) "${item.width} × ${item.height}" else "—",
+    t("Resolution", "Resolusi") to if ((item.width > 0) && (item.height > 0)) "${item.width} × ${item.height}" else "—",
     t("Duration", "Durasi") to item.duration.takeIf { it > 0L }?.let { MediaUtils.formatDuration(it) }.orEmpty().ifBlank { "—" },
     t("Description", "Deskripsi") to t("No description saved", "Belum ada deskripsi"),
     t("Tags", "Tag") to item.tags,

@@ -106,7 +106,7 @@ fun GeneralSection(
                 },
                 icon = Icons.Default.Palette,
                 options = listOf(
-                    PickerOption(t("System default", "Default sistem"), settings.theme != "light" && settings.theme != "dark", { viewModel.updateTheme("system") }),
+                    PickerOption(t("System default", "Default sistem"), (settings.theme != "light") && (settings.theme != "dark"), { viewModel.updateTheme("system") }),
                     PickerOption(t("Light", "Terang"), settings.theme == "light", { viewModel.updateTheme("light") }),
                     PickerOption(t("Dark", "Gelap"), settings.theme == "dark", { viewModel.updateTheme("dark") }),
                 ),
@@ -349,7 +349,7 @@ fun GeneralSection(
         SettingsSectionHeader(t("Filename Parsing", "Format Nama Berkas"))
         SettingsCard {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                var showFormatSheet by remember { mutableStateOf(false) }
+                var showFormatSheet by remember { mutableStateOf(value = false) }
                 val examples = patternExamples()
                 val customFormatSelected = settings.scanFormat.startsWith(AppSettings.CUSTOM_SCAN_FORMAT_PREFIX)
                 var customFormat by remember {
@@ -406,13 +406,13 @@ fun GeneralSection(
                         icon = Icons.Default.Tune,
                         onDismiss = { showFormatSheet = false },
                     ) {
-                        examples.forEach { example ->
+                        examples.forEach { (format, sample) ->
                             SettingsOptionRow(
-                                label = example.format,
-                                subtitle = example.sample,
-                                selected = !customFormatSelected && settings.scanFormat == example.format,
+                                label = format,
+                                subtitle = sample,
+                                selected = !customFormatSelected && settings.scanFormat == format,
                                 onClick = {
-                                    viewModel.setScanFormat(example.format)
+                                    viewModel.setScanFormat(format)
                                     showFormatSheet = false
                                 },
                             )
@@ -493,7 +493,7 @@ fun GeneralSection(
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.weight(1f),
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp)
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
                     )
                     OutlinedTextField(
                         value = delimLocal,
@@ -503,7 +503,7 @@ fun GeneralSection(
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.weight(1f),
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp)
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
                     )
                 }
             }

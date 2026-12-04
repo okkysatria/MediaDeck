@@ -27,6 +27,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -101,8 +102,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -619,7 +618,7 @@ fun VideoPlayerScreen(
                     .background(Color.Black.copy(alpha = 0.78f)),
                 contentAlignment = Alignment.Center,
             ) {
-                androidx.compose.material3.Surface(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth(0.86f)
                         .widthIn(max = 360.dp),
@@ -653,20 +652,20 @@ fun VideoPlayerScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            androidx.compose.material3.OutlinedButton(
+                            OutlinedButton(
                                 onClick = { saveProgress(); onClose() },
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text(t("Close", "Tutup"), color = com.mediadeck.app.ui.theme.DeckTextPrimary)
                             }
-                            androidx.compose.material3.Button(
+                            Button(
                                 onClick = {
                                     playbackError = null
                                     player?.prepare()
                                     player?.play()
                                 },
                                 modifier = Modifier.weight(1f),
-                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                colors = ButtonDefaults.buttonColors(
                                     containerColor = com.mediadeck.app.ui.theme.DeckAccentBlue,
                                     contentColor = Color.White,
                                 ),
@@ -1482,45 +1481,61 @@ private fun BottomControlBar(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.widthIn(min = 44.dp),
                 )
-                Slider(
-                    value = if (duration > 0) shownPosition.toFloat().div(duration.toFloat()).coerceIn(0f, 1f) else 0f,
-                    onValueChange = onSliderDrag,
-                    onValueChangeFinished = onSliderDragFinished,
-                    colors = SliderDefaults.colors(
-                        thumbColor = accent,
-                        activeTrackColor = accent,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.35f),
-                    ),
-                    thumb = {
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .background(accent, CircleShape),
-                        )
-                    },
-                    track = { sliderState ->
-                        val range = sliderState.valueRange.endInclusive - sliderState.valueRange.start
-                        val fraction = if (range > 0f) ((sliderState.value - sliderState.valueRange.start) / range).coerceIn(0f, 1f) else 0f
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.35f)),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth(fraction)
-                                    .background(accent),
-                            )
-                        }
-                    },
+                val sliderFraction = if (duration > 0) shownPosition.toFloat().div(duration.toFloat()).coerceIn(0f, 1f) else 0f
+                val latestOnSliderDrag by rememberUpdatedState(onSliderDrag)
+                val latestOnSliderDragFinished by rememberUpdatedState(onSliderDragFinished)
+                BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
                         .height(32.dp)
-                        .padding(horizontal = 8.dp),
-                )
+                        .padding(horizontal = 8.dp)
+                        .pointerInput(Unit) {
+                            detectTapGestures { offset ->
+                                val width = size.width.toFloat().coerceAtLeast(1f)
+                                latestOnSliderDrag((offset.x / width).coerceIn(0f, 1f))
+                                latestOnSliderDragFinished()
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { offset ->
+                                    val width = size.width.toFloat().coerceAtLeast(1f)
+                                    latestOnSliderDrag((offset.x / width).coerceIn(0f, 1f))
+                                },
+                                onHorizontalDrag = { change, _ ->
+                                    change.consume()
+                                    val width = size.width.toFloat().coerceAtLeast(1f)
+                                    latestOnSliderDrag((change.position.x / width).coerceIn(0f, 1f))
+                                },
+                                onDragEnd = { latestOnSliderDragFinished() },
+                                onDragCancel = { latestOnSliderDragFinished() },
+                            )
+                        },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    val thumbSize = 14.dp
+                    val trackWidth = (maxWidth - thumbSize).coerceAtLeast(0.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.35f)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(sliderFraction)
+                                .background(accent),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .offset(x = trackWidth * sliderFraction)
+                            .size(thumbSize)
+                            .background(accent, CircleShape),
+                    )
+                }
                 Text(
                     text = if (duration > 0L) "-${formatTime((duration - shownPosition).coerceAtLeast(0L))}" else "--:--",
                     color = Color.White,

@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -113,7 +112,6 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -121,7 +119,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -180,7 +177,6 @@ fun GalleryViewerScreen(
     val screenHeightDp = with(LocalDensity.current) { containerHeight.toDp().value.toInt() }
     val compactViewer = screenHeightDp < 500
     val items by viewModel.filteredGalleryItems.collectAsState()
-    val clipboard = LocalClipboard.current
     val coroutineScope = rememberCoroutineScope()
     val settings by viewModel.appSettings.collectAsState()
     if (settings.keepScreenOn) {
@@ -219,7 +215,6 @@ fun GalleryViewerScreen(
     val currentIndex = pagerState.currentPage
     PreloadGalleryNeighbors(items, currentIndex)
     val videoState = rememberGalleryVideoState()
-    val toastCopied = t("URL path copied!", "Jalur URL disalin!")
     val toastSaved = t("Saved successfully!", "Disimpan!")
     val downloadOk = t("Saved to Downloads", "Disimpan ke folder Unduhan")
     val downloadFail = t("Download failed", "Gagal mengunduh")
@@ -298,8 +293,7 @@ fun GalleryViewerScreen(
         ?.takeIf { it.mimeType.contains("video", ignoreCase = true) }
     val videoControlsEnabled = isCurrentVideo && settledVideo?.id == currentItem.id
     LaunchedEffect(settledVideo?.id, settledVideo?.uri) {
-        val target = settledVideo
-        if (target != null) videoState.load(target.uri) else videoState.unload()
+        if (settledVideo != null) videoState.load(settledVideo.uri) else videoState.unload()
     }
     LaunchedEffect(isMuted) { videoState.setMuted(isMuted) }
     LaunchedEffect(videoControlsEnabled, showUi) {
@@ -849,8 +843,8 @@ fun GalleryPageItem(
 }
 }
 
-private fun android.content.Context.findLifecycleOwner(): androidx.lifecycle.LifecycleOwner? {
-    var c: android.content.Context? = this
+private fun Context.findLifecycleOwner(): androidx.lifecycle.LifecycleOwner? {
+    var c: Context? = this
     while (c is android.content.ContextWrapper) {
         if (c is androidx.lifecycle.LifecycleOwner) return c
         c = c.baseContext
@@ -1550,7 +1544,7 @@ private fun PreloadGalleryNeighbors(items: List<GalleryItem>, currentIndex: Int)
 
 private const val MAX_VIEWER_PIXELS = 3072
 
-private fun galleryOriginalRequest(context: android.content.Context, uri: String): ImageRequest =
+private fun galleryOriginalRequest(context: Context, uri: String): ImageRequest =
     ImageRequest.Builder(context)
         .data(uri)
         .size(Size(MAX_VIEWER_PIXELS, MAX_VIEWER_PIXELS))
@@ -1559,22 +1553,3 @@ private fun galleryOriginalRequest(context: android.content.Context, uri: String
         .diskCachePolicy(CachePolicy.DISABLED)
         .build()
 
-@Composable
-private fun GalleryDetailRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(
-            value,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-    }
-}

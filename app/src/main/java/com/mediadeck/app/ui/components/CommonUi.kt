@@ -71,6 +71,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -124,7 +125,6 @@ import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import com.mediadeck.app.data.settings.AppSettings
 import com.mediadeck.app.ui.theme.DeckAccentBlue
 import com.mediadeck.app.ui.theme.DeckAccentPillBg
 import com.mediadeck.app.ui.theme.DeckBackground
@@ -160,30 +160,41 @@ fun MediaOverflowMenu(
 ) {
     val lang = LocalLanguage.current
     fun t(en: String, id: String) = translate(lang, en, id)
-    var showMenu by remember { mutableStateOf(false) }
-    var showInfo by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(value = false) }
+    var showInfo by remember { mutableStateOf(value = false) }
 
     Box {
         IconButton(onClick = { showMenu = true }, modifier = Modifier.size(buttonSize)) {
             Icon(Icons.Default.MoreVert, contentDescription = t("More options", "Opsi lainnya"), tint = iconTint, modifier = Modifier.size(iconSize))
         }
-        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }, shape = RoundedCornerShape(16.dp), containerColor = DeckSurface) {
+        DropdownMenu(
+            expanded = showMenu,
+            onDismissRequest = { showMenu = false },
+            shape = RoundedCornerShape(14.dp),
+            containerColor = DeckSurface,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            border = BorderStroke(1.dp, DeckTextSecondary.copy(alpha = 0.22f)),
+        ) {
             DropdownMenuItem(
                 text = { Text(t("Info", "Info"), color = DeckTextPrimary) },
                 leadingIcon = { Icon(Icons.Outlined.Info, null, tint = DeckTextPrimary) },
                 onClick = { showMenu = false; onInfoOpened(); showInfo = true },
             )
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp), color = DeckDivider)
             DropdownMenuItem(
                 text = { Text(if (isFavorite) t("Remove from Favorites", "Hapus dari Favorit") else t("Add to Favorites", "Tambah ke Favorit"), color = DeckTextPrimary) },
                 leadingIcon = { Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, tint = if (isFavorite) DeckBadgeRed else DeckTextSecondary) },
                 onClick = { showMenu = false; onFavorite() },
             )
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp), color = DeckDivider)
             if (onDownload != null) {
                 DropdownMenuItem(
                     text = { Text(t("Download", "Unduh"), color = DeckTextPrimary) },
                     leadingIcon = { Icon(Icons.Default.Download, null, tint = DeckTextPrimary) },
                     onClick = { showMenu = false; onDownload() },
                 )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp), color = DeckDivider)
             }
             DropdownMenuItem(
                 text = { Text(t("Delete", "Hapus"), color = DeckBadgeRed) },
@@ -223,16 +234,19 @@ fun MediaInfoBottomSheet(
         if (parsedTitle.scheme != null) parsedTitle.lastPathSegment?.takeIf(String::isNotBlank) ?: title else title
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val normalized = rows.map { (label, value) -> label to value }
+    val normalized = rows.toList()
     fun matches(label: String, vararg terms: String) = terms.any { label.contains(it, ignoreCase = true) }
-    fun find(vararg terms: String) = normalized.firstOrNull { (label, value) -> value.isNotBlank() && value != "—" && matches(label, *terms) }
+    fun find(vararg terms: String) = normalized.firstOrNull { (label, value) ->
+        val valid = value.isNotBlank() && (value != "—")
+        valid && matches(label, *terms)
+    }
 
     val type = find("type", "jenis")?.second.orEmpty()
     val isVideo = matches(type, "video")
     val isComic = matches(type, "comic", "komik")
     val isImage = matches(type, "image", "foto", "gambar")
     val pathValue = find("path", "lokasi")?.second.orEmpty()
-    val extension = pathValue.substringBefore('?').substringAfterLast('.', "").uppercase().takeIf { it.length in 2..5 }.orEmpty()
+    val extension = pathValue.substringBefore('?').substringAfterLast('.', "").uppercase().takeIf { (it.length in 2..5) }.orEmpty()
     val format = find("format")?.second ?: extension.ifBlank { type.substringAfterLast('.', "").takeIf { it.isNotBlank() }.orEmpty() }
     val subline = listOfNotNull(
         type.takeIf { it.isNotBlank() },
@@ -243,7 +257,7 @@ fun MediaInfoBottomSheet(
         value.isNotBlank() && (value != "—" || isComic || isImage) && primaryTerms.any { label.contains(it, ignoreCase = true) }
     }
         .let { existing ->
-            if (format.isNotBlank() && existing.none { matches(it.first, "format") }) {
+            if (format.isNotBlank() && existing.none { (label, _) -> matches(label, "format") }) {
                 listOf(t("Format", "Format") to format) + existing
             } else existing
         }
@@ -266,7 +280,7 @@ fun MediaInfoBottomSheet(
         dragHandle = {
             Box(
                 Modifier.padding(top = 10.dp, bottom = 8.dp).size(width = 40.dp, height = 5.dp)
-                    .clip(RoundedCornerShape(50)).background(DeckTextSecondary.copy(alpha = 0.45f))
+                    .clip(RoundedCornerShape(50)).background(DeckTextSecondary.copy(alpha = 0.45f)),
             )
         },
     ) {
@@ -306,11 +320,11 @@ fun MediaInfoBottomSheet(
                 }
 
                 if (isVideo) {
-                    val formatRow = primaryRows.firstOrNull { matches(it.first, "format") }
-                    val sizeRow = primaryRows.firstOrNull { matches(it.first, "size", "ukuran") }
-                    val durationRow = primaryRows.firstOrNull { matches(it.first, "duration", "durasi") }
-                    val resolutionRow = primaryRows.firstOrNull { matches(it.first, "resolution", "resolusi") }
-                    val addedRow = primaryRows.firstOrNull { matches(it.first, "added", "ditambahkan") }
+                    val formatRow = primaryRows.firstOrNull { (label, _) -> matches(label, "format") }
+                    val sizeRow = primaryRows.firstOrNull { (label, _) -> matches(label, "size", "ukuran") }
+                    val durationRow = primaryRows.firstOrNull { (label, _) -> matches(label, "duration", "durasi") }
+                    val resolutionRow = primaryRows.firstOrNull { (label, _) -> matches(label, "resolution", "resolusi") }
+                    val addedRow = primaryRows.firstOrNull { (label, _) -> matches(label, "added", "ditambahkan") }
                     val videoSummaryRows = listOfNotNull(formatRow, sizeRow, durationRow)
                     val videoExtraRows = listOfNotNull(resolutionRow, addedRow)
                     if (videoSummaryRows.isNotEmpty()) {
@@ -324,10 +338,10 @@ fun MediaInfoBottomSheet(
                         }
                     }
                 } else if (isComic) {
-                    val formatRow = primaryRows.firstOrNull { matches(it.first, "format") }
-                    val sizeRow = primaryRows.firstOrNull { matches(it.first, "size", "ukuran") }
-                    val addedRow = primaryRows.firstOrNull { matches(it.first, "added", "ditambahkan") }
-                    val currentPageRow = primaryRows.firstOrNull { matches(it.first, "current page", "halaman saat ini") }
+                    val formatRow = primaryRows.firstOrNull { (label, _) -> matches(label, "format") }
+                    val sizeRow = primaryRows.firstOrNull { (label, _) -> matches(label, "size", "ukuran") }
+                    val addedRow = primaryRows.firstOrNull { (label, _) -> matches(label, "added", "ditambahkan") }
+                    val currentPageRow = primaryRows.firstOrNull { (label, _) -> matches(label, "current page", "halaman saat ini") }
                     val comicFileRows = listOfNotNull(formatRow, sizeRow)
                     if (comicFileRows.isNotEmpty()) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -337,10 +351,10 @@ fun MediaInfoBottomSheet(
                     addedRow?.let { (label, value) -> InfoValueCard(label, value, Modifier.fillMaxWidth()) }
                     currentPageRow?.let { (label, value) -> InfoProgressCard(label, value) }
                 } else if (isImage) {
-                    val formatRow = primaryRows.firstOrNull { matches(it.first, "format") }
-                    val sizeRow = primaryRows.firstOrNull { matches(it.first, "size", "ukuran") }
-                    val addedRow = primaryRows.firstOrNull { matches(it.first, "added", "ditambahkan") }
-                    val resolutionRow = primaryRows.firstOrNull { matches(it.first, "resolution", "resolusi") }
+                    val formatRow = primaryRows.firstOrNull { (label, _) -> matches(label, "format") }
+                    val sizeRow = primaryRows.firstOrNull { (label, _) -> matches(label, "size", "ukuran") }
+                    val addedRow = primaryRows.firstOrNull { (label, _) -> matches(label, "added", "ditambahkan") }
+                    val resolutionRow = primaryRows.firstOrNull { (label, _) -> matches(label, "resolution", "resolusi") }
                     val imageFileRows = listOfNotNull(formatRow, sizeRow)
                     if (imageFileRows.isNotEmpty()) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -374,7 +388,7 @@ fun MediaInfoBottomSheet(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(t("TAGS", "TAG"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = DeckTextSecondary)
-                        val tagList = rawTags.split(',').map(String::trim).filter(String::isNotBlank)
+                        val tagList = rawTags.splitToSequence(',').map(String::trim).filter(String::isNotBlank).toList()
                         if (tagList.isEmpty()) {
                             Text(t("No tags added", "Belum ada tag"), color = DeckTextSecondary, fontSize = 14.sp)
                         } else {
@@ -421,7 +435,7 @@ fun MediaInfoBottomSheet(
                 }
                 extraContent()
             }
-            androidx.compose.material3.HorizontalDivider(color = DeckDivider)
+            HorizontalDivider(color = DeckDivider)
             Button(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(48.dp).navigationBarsPadding(),
@@ -523,7 +537,7 @@ fun MediaSelectionDeleteButton(onClick: () -> Unit, enabled: Boolean = true) {
 private val FolderPlaceholderBrush = Brush.linearGradient(listOf(Color(0xFF2C3037), Color(0xFF1F222A)))
 private val HeroPlaceholderBrush = Brush.linearGradient(listOf(Color(0xFF4A5A8F), Color(0xFF9A6AB0)))
 private val SoftWhiteText = Color(0xFFD6DAE2)
-private val NotProcessing: Flow<Boolean> = MutableStateFlow(false)
+private val NotProcessing: Flow<Boolean> = MutableStateFlow(value = false)
 
 @Composable
 private fun DeckProgressBar(
@@ -539,7 +553,7 @@ private fun DeckProgressBar(
         modifier
             .height(height)
             .clip(shape)
-            .background(trackColor)
+            .background(trackColor),
     ) {
         if (fraction != null) {
             val progress = animateFloatAsState(fraction.coerceIn(0f, 1f), label = "progress")
@@ -548,14 +562,14 @@ private fun DeckProgressBar(
                     .fillMaxSize()
                     .drawBehind {
                         drawRect(accentColor, size = Size(size.width * progress.value, size.height))
-                    }
+                    },
             )
         } else {
             val phase = rememberInfiniteTransition(label = "indeterminate").animateFloat(
                 initialValue = 0f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing)),
-                label = "phase"
+                label = "phase",
             )
             Box(
                 Modifier
@@ -596,13 +610,10 @@ private fun rememberThumbnailSource(
     }
 }
 
-@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AsyncThumbnailImage(
-    uriString: String,
     mediaId: Long,
     hasThumbnail: Boolean,
-    settings: AppSettings,
     modifier: Modifier = Modifier,
     thumbnailVariant: String = "explore",
     showProcessingIndicator: Boolean = false,
@@ -620,7 +631,7 @@ fun AsyncThumbnailImage(
         source?.let {
             ImageRequest.Builder(context)
                 .data(it.uri)
-                .crossfade(false)
+                .crossfade(enable = false)
                 .memoryCacheKey(it.cacheKey)
                 .diskCacheKey(it.cacheKey)
                 .build()
@@ -861,9 +872,9 @@ fun FolderGroupCard(
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
-                        if (progressRatioText != null) {
+                        progressRatioText?.let { ratio ->
                             Text(
-                                text = progressRatioText,
+                                text = ratio,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = SoftWhiteText
@@ -871,9 +882,9 @@ fun FolderGroupCard(
                         }
                     }
                 }
-                if (progressPercent != null) {
+                progressPercent?.let { percent ->
                     DeckProgressBar(
-                        fraction = progressPercent / 100f,
+                        fraction = percent / 100f,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .fillMaxWidth(),
@@ -900,7 +911,7 @@ fun FolderGroupListItem(
 ) {
     val lang = LocalLanguage.current
     val isProcessing = rememberFolderProcessing(processingKey)
-    val mosaicUri = if (folderKey != null) rememberFolderThumbnailUri(folderKey, legacyFolderName) else null
+    val mosaicUri = folderKey?.let { rememberFolderThumbnailUri(it, legacyFolderName) }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -1059,7 +1070,7 @@ private fun DraggableScrollbar(source: ScrollbarSource, modifier: Modifier = Mod
     if (!canScroll) return
 
     var trackHeightPx by remember { mutableFloatStateOf(0f) }
-    var isDragging by remember { mutableStateOf(false) }
+    var isDragging by remember { mutableStateOf(value = false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
 
     val isActive by remember(source) { derivedStateOf { isDragging || source.isScrolling } }

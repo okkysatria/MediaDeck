@@ -19,6 +19,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.milliseconds
 
 class SmbContentProvider : ContentProvider() {
     private lateinit var cache: SimpleDiskLruCache
@@ -26,7 +28,6 @@ class SmbContentProvider : ContentProvider() {
     private val scope = CoroutineScope(Dispatchers.IO)
     companion object {
         const val AUTHORITY = "com.mediadeck.app.smbprovider"
-        private const val OPEN_TIMEOUT_MS = 20_000L
         private val isPruning = AtomicBoolean(false)
         private val openFileSemaphore = kotlinx.coroutines.sync.Semaphore(16)
 
@@ -91,7 +92,7 @@ class SmbContentProvider : ContentProvider() {
             }
             pruneCacheIfNecessary()
             return runBlocking {
-                withTimeoutOrNull(OPEN_TIMEOUT_MS) {
+                withTimeoutOrNull(20.seconds) {
                     val settings = repository.getSettingsDirect()
                     openFileSemaphore.withPermit {
                         val doubleCheckFile = cache.get(cacheKey)

@@ -96,9 +96,9 @@ private fun isFolderScanning(folderUri: String, type: String, activeScanTarget: 
     if (activeScanTarget == null) return false
     val normalizedUri = folderUri.removeSuffix("/")
     val normalizedTarget = activeScanTarget.removeSuffix("/")
-    return normalizedTarget == normalizedUri ||
-            activeScanTarget == "AUTO_ALL_$type" ||
-            activeScanTarget == "AUTO_ALL_"
+    return (normalizedTarget == normalizedUri) ||
+        (activeScanTarget == "AUTO_ALL_$type") ||
+        (activeScanTarget == "AUTO_ALL_")
 }
 
 @Composable
@@ -185,7 +185,7 @@ fun ScanSection(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
 
-            var isManagedFoldersExpanded by remember { mutableStateOf(false) }
+            var isManagedFoldersExpanded by remember { mutableStateOf(value = false) }
             val totalFolders = comicFolders.size + galleryFolders.size + movieFolders.size
             SettingsSectionHeader(t("Managed Folders", "Folder Terdaftar"))
             SettingsCard {
@@ -216,12 +216,12 @@ fun ScanSection(
                             fontWeight = FontWeight.Bold,
                             color = DeckTextPrimary,
                         )
-                        val summary = listOf(
+                        val summary = sequenceOf(
                             t("Comics", "Komik") to comicFolders.size,
                             t("Gallery", "Galeri") to galleryFolders.size,
                             t("Movies", "Film") to movieFolders.size,
-                        ).filter { it.second > 0 }
-                            .joinToString(" · ") { "${it.first} ${it.second}" }
+                        ).filter { (_, count) -> count > 0 }
+                            .joinToString(" · ") { (label, count) -> "$label $count" }
                             .ifEmpty { t("No folders added yet.", "Belum ada folder yang ditambahkan.") }
                         Text(summary, fontSize = 13.sp, color = DeckTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -453,7 +453,7 @@ fun ScanSection(
                             .clip(RoundedCornerShape(16.dp))
                             .background(DeckSurfaceVariant)
                             .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

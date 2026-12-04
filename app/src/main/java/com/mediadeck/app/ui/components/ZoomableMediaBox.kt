@@ -39,8 +39,8 @@ private const val SnapScale = 1.05f
 private const val DoubleTapScale = 3f
 
 private fun IntSize.maxPan(scale: Float): Offset = Offset(
-    (width * (scale - 1f) / 2f).coerceAtLeast(0f),
-    (height * (scale - 1f) / 2f).coerceAtLeast(0f),
+    ((width * (scale - 1f)) / 2f).coerceAtLeast(0f),
+    ((height * (scale - 1f)) / 2f).coerceAtLeast(0f),
 )
 
 private fun Offset.clampTo(max: Offset): Offset =
@@ -58,7 +58,7 @@ fun ZoomableMediaBox(
     onDragStopped: (() -> Unit)? = null,
     enableTapGestures: Boolean = true,
     applyTransform: Boolean = false,
-    content: @Composable BoxScope.(scale: Float, offset: Offset) -> Unit
+    content: @Composable BoxScope.(scale: Float, offset: Offset) -> Unit,
 ) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }

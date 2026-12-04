@@ -17,6 +17,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.codelibs.jcifs.smb.SmbRandomAccess
 import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(UnstableApi::class)
 class SmbDataSource(private val context: Context) : BaseDataSource(true) {
@@ -44,7 +46,7 @@ class SmbDataSource(private val context: Context) : BaseDataSource(true) {
             ?: throw IOException("Invalid SMB URI: $uriStr")
         try {
             val (file, raf) = runBlocking {
-                withTimeoutOrNull(SMB_IO_TIMEOUT_MS) {
+                withTimeoutOrNull(30.seconds) {
                     val smbFile = SmbConnectionManager.getSmbFile(context, smbUrl)
                     val randomAccess = SmbConnectionManager.openRandomAccess(smbFile)
                     smbFile to randomAccess
@@ -79,7 +81,7 @@ class SmbDataSource(private val context: Context) : BaseDataSource(true) {
         val raf = randomAccessFile ?: throw IOException("SMB source is not open")
         val currentPos = readPosition
         if (currentPos < currentBufferStart || currentPos >= currentBufferStart + currentBufferLength) {
-            val pfResult = runBlocking { withTimeoutOrNull(SMB_IO_TIMEOUT_MS) { prefetchJob?.await() } }
+            val pfResult = runBlocking { withTimeoutOrNull(30.seconds) { prefetchJob?.await() } }
             if (pfResult != null && currentPos == pfResult.startPos) {
                 currentBuffer = pfResult.data
                 currentBufferStart = pfResult.startPos
@@ -162,9 +164,5 @@ class SmbDataSource(private val context: Context) : BaseDataSource(true) {
             readPosition = 0
             transferEnded()
         }
-    }
-
-    private companion object {
-        const val SMB_IO_TIMEOUT_MS = 30_000L
     }
 }
