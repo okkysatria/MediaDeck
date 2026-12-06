@@ -90,13 +90,13 @@ Android resources and the manifest are under `app/src/main`. Local JVM/Robolectr
 
 ## Technology and requirements
 
-- Kotlin 2.4.20, Android Gradle Plugin 9.4.1, and Gradle Wrapper 9.8.2
+- Kotlin 2.4.21, Android Gradle Plugin 9.5.3, and Gradle Wrapper 9.9.3
 - Jetpack Compose with Material 3, Navigation Compose, Lifecycle ViewModel, and Kotlin Coroutines
 - Room 2.8.5 for library data and settings
-- Hilt for dependency injection
+- Hilt 2.61 for dependency injection
 - Coil for image loading and thumbnails
 - AndroidX Media3 for video playback
-- jcifs-ng for SMB access
+- jcifs-ng 3.0.5 for SMB access
 - Android SDK Platform 37; minimum Android version API 24 (Android 7.0)
 - JDK 25 for the configured Gradle daemon; Java source and target compatibility are 17
 
