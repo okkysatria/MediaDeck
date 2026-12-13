@@ -68,7 +68,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -117,6 +117,7 @@ import com.mediadeck.app.ui.components.rememberBottomBarPadding
 import com.mediadeck.app.ui.theme.DeckDivider
 import com.mediadeck.app.ui.theme.DeckOnAccent
 import com.mediadeck.app.util.i18n.t
+import com.mediadeck.app.util.media.MediaFolderIdentity
 import com.mediadeck.app.util.media.MediaFormatters
 import com.mediadeck.app.viewmodel.MovieViewModel
 import com.mediadeck.app.viewmodel.ScannerViewModel
@@ -133,7 +134,8 @@ fun MoviesScreen(
     onNavigateToScan: () -> Unit,
 ) {
     val context = LocalContext.current
-    val movies by viewModel.filteredMovies.collectAsState()
+    val baseMovies by viewModel.baseFilteredMovies.collectAsState()
+    val folderEntries by viewModel.movieFolderEntries.collectAsState()
     val isMoviesLoaded by viewModel.isMoviesLoaded.collectAsState()
     val search by viewModel.movieSearch.collectAsState()
     val activeTab by viewModel.movieTabFilter.collectAsState()
@@ -142,6 +144,13 @@ fun MoviesScreen(
     val selectedIds by viewModel.selectedMovieIds.collectAsState()
     val isGroupedByFolder by viewModel.isMovieGroupedByFolder.collectAsState()
     val selectedFolderName by viewModel.selectedMovieFolderName.collectAsState()
+    val movies = remember(baseMovies, selectedFolderName, activeTab) {
+        if (selectedFolderName != null && activeTab == "all") {
+            baseMovies.filter { MediaFolderIdentity.key(it.folderUri, it.uri) == selectedFolderName }
+        } else {
+            baseMovies
+        }
+    }
     LaunchedEffect(viewModel) {
         viewModel.enqueueMissingThumbnails(context)
     }
@@ -161,6 +170,7 @@ fun MoviesScreen(
     var showMainMenu by remember { mutableStateOf(false) }
     var isTagsPanelExpanded by remember { mutableStateOf(false) }
     var isSearchingLocal by rememberSaveable { mutableStateOf(false) }
+    val isSearching = isSearchingLocal || search.isNotEmpty()
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var movieToDelete by remember { mutableStateOf<Movie?>(null) }
     if (showDeleteConfirmDialog || movieToDelete != null) {
@@ -193,15 +203,24 @@ fun MoviesScreen(
     }
     val savedScrollIndex by viewModel.scrollIndex.collectAsState()
     val savedScrollOffset by viewModel.scrollOffset.collectAsState()
-    val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = savedScrollIndex, initialFirstVisibleItemScrollOffset = savedScrollOffset)
-    val folderGridState = rememberLazyGridState()
-    LaunchedEffect(viewModel.scrollToTopEvent, gridState) {
-        viewModel.scrollToTopEvent.collect { gridState.animateScrollToItem(0) }
+    val gridState = key(selectedFolderName) {
+        rememberLazyGridState(
+            initialFirstVisibleItemIndex = if (selectedFolderName == null) savedScrollIndex else 0,
+            initialFirstVisibleItemScrollOffset = if (selectedFolderName == null) savedScrollOffset else 0,
+        )
     }
-    var folderShuffleSeed by remember { mutableIntStateOf(kotlin.random.Random.nextInt()) }
-    BackHandler(enabled = isSearchingLocal || isTagsPanelExpanded || isMultiSelect || search.isNotEmpty() || selectedTags.isNotEmpty() || activeTab != "all" || selectedFolderName != null) {
+    val folderGridState = rememberLazyGridState()
+    val showMovieFolders = isGroupedByFolder && activeTab == "all" && search.isEmpty() && selectedFolderName == null
+    LaunchedEffect(viewModel.scrollToTopEvent, gridState, folderGridState, showMovieFolders) {
+        viewModel.scrollToTopEvent.collect {
+            if (showMovieFolders) folderGridState.animateScrollToItem(0)
+            else gridState.animateScrollToItem(0)
+        }
+    }
+    BackHandler(enabled = isMultiSelect || isSearching || isTagsPanelExpanded || selectedTags.isNotEmpty() || activeTab != "all" || selectedFolderName != null) {
         when {
-            isSearchingLocal || search.isNotEmpty() -> {
+            isMultiSelect -> viewModel.clearMovieSelection()
+            isSearching -> {
                 viewModel.setMovieSearch("")
                 isSearchingLocal = false
             }
@@ -209,14 +228,14 @@ fun MoviesScreen(
                 viewModel.clearMovieTagFilter()
                 isTagsPanelExpanded = false
             }
-            isMultiSelect -> viewModel.clearMovieSelection()
+            activeTab != "all" -> viewModel.setMovieTab("all")
             selectedFolderName != null -> {
                 viewModel.setSelectedMovieFolderName(null)
             }
-            activeTab != "all" -> viewModel.setMovieTab("all")
         }
     }
-    LaunchedEffect(gridState) {
+    LaunchedEffect(gridState, selectedFolderName) {
+        if (selectedFolderName != null) return@LaunchedEffect
         snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
             .debounce(500.milliseconds)
             .collectLatest { (index, offset) ->
@@ -225,23 +244,25 @@ fun MoviesScreen(
     }
     Scaffold(
         topBar = {
-            if (isSearchingLocal || isMultiSelect) {
+            if (isMultiSelect || isSearching) {
                 TopAppBar(
                     modifier = Modifier.clickable { viewModel.requestScrollToTop() },
                     navigationIcon = {
-                        if (isSearchingLocal) {
+                        if (isMultiSelect) {
+                            MediaSelectionExitButton(onClick = { viewModel.clearMovieSelection() })
+                        } else {
                             IconButton(onClick = {
                                 viewModel.setMovieSearch("")
                                 isSearchingLocal = false
                             }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Back", "Kembali"))
                             }
-                        } else if (isMultiSelect) {
-                            MediaSelectionExitButton(onClick = { viewModel.clearMovieSelection() })
                         }
                     },
                     title = {
-                        if (isSearchingLocal) {
+                        if (isMultiSelect) {
+                            MediaSelectionCountTitle(selectedIds.size)
+                        } else {
                             TextField(
                                 value = search,
                                 onValueChange = { viewModel.setMovieSearch(it) },
@@ -274,8 +295,6 @@ fun MoviesScreen(
                                     .padding(end = 12.dp)
                                     .focusRequester(focusRequester),
                             )
-                        } else {
-                            MediaSelectionCountTitle(selectedIds.size)
                         }
                     },
                     actions = {
@@ -286,14 +305,18 @@ fun MoviesScreen(
                 )
             } else {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    val selectedFolderTitle = selectedFolderName?.let { folderKey ->
-                        val folderMovie = movies.firstOrNull()
-                        com.mediadeck.app.util.media.MediaFolderIdentity.displayName(
-                            folderMovie?.folderUri ?: folderKey,
-                            folderMovie?.uri ?: folderKey,
-                            folderMovie?.folderName.orEmpty(),
-                        )
-                    }
+                    val selectedFolderTitle = if (activeTab == "all") {
+                        selectedFolderName?.let { folderKey ->
+                            folderEntries.firstOrNull { it.key == folderKey }?.label ?: run {
+                                val folderMovie = movies.firstOrNull()
+                                com.mediadeck.app.util.media.MediaFolderIdentity.displayName(
+                                    folderMovie?.folderUri ?: folderKey,
+                                    folderMovie?.uri ?: folderKey,
+                                    folderMovie?.folderName.orEmpty(),
+                                )
+                            }
+                        }
+                    } else null
                     val screenTitle = when {
                         selectedFolderTitle != null -> selectedFolderTitle
                         activeTab == "history" -> t("Recently Played", "Baru Diputar")
@@ -305,6 +328,7 @@ fun MoviesScreen(
                         icon = Icons.Default.PlayCircle,
                         title = screenTitle,
                         subtitle = t("${movies.size} videos", "${movies.size} video"),
+                        onBackClick = if (selectedFolderName != null) ({ viewModel.setSelectedMovieFolderName(null) }) else null,
                         onSearchClick = { isSearchingLocal = true },
                         onMoreClick = { showMainMenu = true }
                     )
@@ -317,7 +341,6 @@ fun MoviesScreen(
             isRefreshing = isRefreshing,
             onRefresh = {
                 viewModel.reshuffle()
-                folderShuffleSeed = kotlin.random.Random.nextInt()
                 scannerViewModel.autoScanLibrary(true, "movies")
             },
             indicator = {},
@@ -468,29 +491,7 @@ fun MoviesScreen(
                         }
                         else -> GridCells.Adaptive(160.dp)
                     }
-                    if (isGroupedByFolder && activeTab == "all" && search.isEmpty() && selectedFolderName == null) {
-                        val grouped = remember(movies) { movies.groupBy { com.mediadeck.app.util.media.MediaFolderIdentity.key(it.folderUri, it.uri) } }
-                        val folderNames = remember(grouped) {
-                            grouped.mapValues { (_, folderMovies) ->
-                                val first = folderMovies.firstOrNull()
-                                com.mediadeck.app.util.media.MediaFolderIdentity.displayName(
-                                    first?.folderUri.orEmpty(), first?.uri.orEmpty(), first?.folderName.orEmpty()
-                                )
-                            }
-                        }
-                        val folders = remember(grouped, folderNames, sortOption, folderShuffleSeed) {
-                            val keys = grouped.keys.toList()
-                            when (sortOption) {
-                                "date_desc" -> keys.sortedByDescending { key -> grouped[key].orEmpty().maxOfOrNull { it.dateAdded } ?: 0L }
-                                "date_asc" -> keys.sortedBy { key -> grouped[key].orEmpty().minOfOrNull { it.dateAdded } ?: Long.MAX_VALUE }
-                                "name_desc" -> keys.sortedByDescending { folderNames[it].orEmpty().lowercase() }
-                                "size_desc" -> keys.sortedByDescending { key -> grouped[key].orEmpty().sumOf { it.size } }
-                                "size_asc" -> keys.sortedBy { key -> grouped[key].orEmpty().sumOf { it.size } }
-                                "random" -> keys.shuffled(kotlin.random.Random(folderShuffleSeed))
-                                else -> keys.sortedBy { folderNames[it].orEmpty().lowercase() }
-                            }
-                        }
-                        val folderNameCounts = remember(folderNames) { folderNames.values.groupingBy { it }.eachCount() }
+                    if (showMovieFolders) {
                         Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
 
 
@@ -503,36 +504,28 @@ fun MoviesScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    items(folders, key = { it }) { folder ->
-                                        val folderMovies = grouped[folder] ?: emptyList()
-                                        val first = folderMovies.firstOrNull()
-                                        val displayName = folderNames[folder] ?: "Folder"
-                                        val duplicateName = (folderNameCounts[displayName] ?: 0) > 1
-                                        val parentName = com.mediadeck.app.util.media.MediaFolderIdentity.parentDisplayName(
-                                            first?.folderUri.orEmpty(), first?.uri.orEmpty()
-                                        )
-                                        val folderLabel = if (duplicateName && parentName != null) "$displayName ($parentName)" else displayName
-                                        val onFolderClick = { viewModel.setSelectedMovieFolderName(folder) }
-                                        val folderKey = "movie:$folder"
+                                    items(folderEntries, key = { it.key }) { entry ->
+                                        val onFolderClick = { viewModel.setSelectedMovieFolderName(entry.key) }
+                                        val folderKey = "movie:${entry.key}"
                                         if (isTitleOnly) {
                                             FolderGroupListItem(
-                                                folderName = folderLabel,
-                                                countLabel = t("${folderMovies.size} Videos", "${folderMovies.size} video"),
-                                                processingKey = "movie|$folder",
+                                                folderName = entry.label,
+                                                countLabel = t("${entry.movies.size} Videos", "${entry.movies.size} video"),
+                                                processingKey = "movie|${entry.key}",
                                                 onClick = onFolderClick,
                                             )
                                         } else {
-                                            LaunchedEffect(folderKey, folderMovies.size, settings.videoThumbnails) {
+                                            LaunchedEffect(folderKey, entry.movies.size, settings.videoThumbnails) {
                                                 if (settings.videoThumbnails) {
-                                                    viewModel.enqueueFolderThumbnail(context, folderKey, null, folderMovies)
+                                                    viewModel.enqueueFolderThumbnail(context, folderKey, null, entry.movies)
                                                 }
                                             }
                                             FolderGroupCard(
                                                 folderKey = folderKey,
-                                                folderName = folderLabel,
-                                                countLabel = t("${folderMovies.size} Videos", "${folderMovies.size} video"),
+                                                folderName = entry.label,
+                                                countLabel = t("${entry.movies.size} Videos", "${entry.movies.size} video"),
                                                 showThumbnail = settings.videoThumbnails,
-                                                processingKey = "movie|$folder",
+                                                processingKey = "movie|${entry.key}",
                                                 onClick = onFolderClick,
                                             )
                                         }
@@ -584,7 +577,7 @@ fun MoviesScreen(
             "date_asc" to t("Oldest Added", "Terlama Ditambahkan"),
             "size_desc" to t("Largest Size", "Ukuran Terbesar"),
             "size_asc" to t("Smallest Size", "Ukuran Terkecil"),
-            "random" to t("Shuffle / Random", "Acak"),
+            "random" to t("Random", "Acak"),
         )
         val viewOptions = listOf(
             "grid" to t("Grid", "Grid"),
@@ -609,7 +602,6 @@ fun MoviesScreen(
                     selectedKey = sortOption,
                     onSelect = { key ->
                         viewModel.setMovieSort(key)
-                        if (key == "random") folderShuffleSeed = kotlin.random.Random.nextInt()
                     },
                 )
                 SheetDivider()

@@ -25,26 +25,38 @@ class SmbCredentialStore @Inject constructor(
     @ApplicationContext context: Context,
 ) {
     private val appContext = context.applicationContext
-    private val preferences = appContext.getSharedPreferences(SECURE_PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val preferences by lazy {
+        appContext.getSharedPreferences(SECURE_PREFERENCES_NAME, Context.MODE_PRIVATE)
+    }
+    @Volatile
+    private var cachedPassword: String? = null
 
     @Synchronized
     fun getPassword(): String {
+        cachedPassword?.let { return it }
         val encryptedPassword = preferences.getString(PASSWORD_KEY, null)
         if (encryptedPassword != null) {
             return try {
-                decrypt(encryptedPassword)
+                decrypt(encryptedPassword).also { cachedPassword = it }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to decrypt SMB password", e)
                 ""
             }
         }
 
-        val legacyPreferences = openLegacyPreferences() ?: return ""
-        if (!legacyPreferences.contains(PASSWORD_KEY)) return ""
+        val legacyPreferences = openLegacyPreferences() ?: run {
+            cachedPassword = ""
+            return ""
+        }
+        if (!legacyPreferences.contains(PASSWORD_KEY)) {
+            cachedPassword = ""
+            return ""
+        }
 
         return try {
             val password = legacyPreferences.getString(PASSWORD_KEY, "").orEmpty()
             preferences.edit { putString(PASSWORD_KEY, encrypt(password)) }
+            cachedPassword = password
             password
         } catch (e: Exception) {
             Log.e(TAG, "Failed to migrate SMB password", e)
@@ -55,6 +67,7 @@ class SmbCredentialStore @Inject constructor(
     @Synchronized
     fun savePassword(password: String) {
         preferences.edit { putString(PASSWORD_KEY, encrypt(password)) }
+        cachedPassword = password
     }
 
     @Suppress("DEPRECATION")

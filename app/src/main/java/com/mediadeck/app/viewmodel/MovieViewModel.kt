@@ -52,7 +52,7 @@ class MovieViewModel @Inject constructor(
     val movieTabFilter = _movieTabFilter.asStateFlow()
     private val _movieSort = MutableStateFlow("name_asc")
     val movieSort = _movieSort.asStateFlow()
-    private val _shuffledMovies = MutableStateFlow<List<Movie>?>(null)
+    private val _shuffleSeed = MutableStateFlow(kotlin.random.Random.nextInt())
     private val _movieSelectedTagsFilter = MutableStateFlow<Set<String>>(emptySet())
     val movieSelectedTagsFilter = _movieSelectedTagsFilter.asStateFlow()
     private val _selectedMovieIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -79,13 +79,16 @@ class MovieViewModel @Inject constructor(
         val tab: String,
         val sort: String,
         val tags: Set<String>,
-        val shuffled: List<Movie>?,
+        val shuffleSeed: Int,
         val folderName: String?,
     )
     private val _isSmbOnline = MutableStateFlow(value = true)
     val isSmbOnline = _isSmbOnline.asStateFlow()
     private val _isMoviesLoaded = MutableStateFlow(value = false)
     val isMoviesLoaded: StateFlow<Boolean> = _isMoviesLoaded.asStateFlow()
+    fun reshuffleFolders() {
+        _shuffleSeed.value = MediaUtils.nextShuffleSeed(_shuffleSeed.value)
+    }
     private val offlineFilteredMovies: Flow<List<Movie>> = combine(
         repository.allMovies,
         repository.appSettings,
@@ -97,16 +100,16 @@ class MovieViewModel @Inject constructor(
             items
         }
     }
-    val filteredMovies: StateFlow<List<Movie>> = combine(
+    val baseFilteredMovies: StateFlow<List<Movie>> = combine(
         offlineFilteredMovies,
         combine(
             _movieSearch,
             _movieTabFilter,
             _movieSort,
-            combine(_movieSelectedTagsFilter, _shuffledMovies, _selectedMovieFolderName) { tags, shuffled, folder -> Triple(tags, shuffled, folder) }
-        ) { search, tab, sort, triple ->
-            val (tags, shuffled, folder) = triple
-            GalleryFilterStateNested(search, tab, sort, tags, shuffled, folder)
+            combine(_movieSelectedTagsFilter, _shuffleSeed) { tags, seed -> tags to seed }
+        ) { search, tab, sort, pair ->
+            val (tags, seed) = pair
+            GalleryFilterStateNested(search, tab, sort, tags, seed, null)
         }
     ) { items, filters ->
         if (items.isEmpty()) return@combine emptyList()
@@ -114,8 +117,7 @@ class MovieViewModel @Inject constructor(
         val tab = filters.tab
         val sort = filters.sort
         val tags = filters.tags
-        val shuffled = filters.shuffled
-        val folderName = filters.folderName
+        val shuffleSeed = filters.shuffleSeed
         var list = items
         if (search.isNotEmpty()) {
             list = list.filter { it.title.contains(search, ignoreCase = true) }
@@ -131,9 +133,6 @@ class MovieViewModel @Inject constructor(
             "favorites" -> list = list.filter { it.isFavorite }
             "history" -> list = list.filter { it.lastPlayedPosition > 0 }
         }
-        if (folderName != null && tab == "all") {
-            list = list.filter { MediaFolderIdentity.key(it.folderUri, it.uri) == folderName }
-        }
         list = if (tab == "history") {
             list.sortedByDescending { it.lastPlayedPosition }
         } else {
@@ -144,18 +143,7 @@ class MovieViewModel @Inject constructor(
                 "date_asc" -> list.sortedBy { it.dateAdded }
                 "size_desc" -> list.sortedByDescending { it.size }
                 "size_asc" -> list.sortedBy { it.size }
-                "random" -> {
-                    if (shuffled == null) {
-                        val newlyShuffled = list.shuffled()
-                        viewModelScope.launch {
-                            _shuffledMovies.value = newlyShuffled
-                        }
-                        newlyShuffled
-                    } else {
-                        val itemMap = list.associateBy { it.id }
-                        shuffled.mapNotNull { itemMap[it.id] }
-                    }
-                }
+                "random" -> list.sortedBy { MediaUtils.shuffleRank(it.id, shuffleSeed) }
                 else -> list.sortedBy { it.title.lowercase() }
             }
         }
@@ -163,6 +151,27 @@ class MovieViewModel @Inject constructor(
     }
         .onEach { _isMoviesLoaded.value = true }
         .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val movieFolderEntries: StateFlow<List<MovieFolderEntry>> = combine(
+        baseFilteredMovies,
+        _movieSort,
+        _shuffleSeed,
+    ) { movies, sort, seed ->
+        buildMovieFolderEntries(movies, sort, seed)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val filteredMovies: StateFlow<List<Movie>> = combine(
+        baseFilteredMovies,
+        _selectedMovieFolderName,
+        _movieTabFilter,
+    ) { list, folderName, tab ->
+        if (folderName != null && tab == "all") {
+            list.filter { MediaFolderIdentity.key(it.folderUri, it.uri) == folderName }
+        } else {
+            list
+        }
+    }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val movieTagCounts: StateFlow<Map<String, Int>> = repository.allMovies
         .debounce(500.milliseconds)
@@ -184,17 +193,8 @@ class MovieViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     val allMovies: StateFlow<List<Movie>> = repository.allMovies
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val movieAvailableTags: StateFlow<List<String>> = repository.allMovies
-        .debounce(500.milliseconds)
-        .map { items ->
-            items.asSequence()
-                .flatMap { it.tags.split(",") }
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
-                .sorted()
-                .toList()
-        }
+    val movieAvailableTags: StateFlow<List<String>> = movieTagCounts
+        .map { it.keys.sorted() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val _activeMovie = MutableStateFlow<Movie?>(null)
     val activeMovie = _activeMovie.asStateFlow()
@@ -210,15 +210,24 @@ class MovieViewModel @Inject constructor(
         _movieSearch.value = query
     }
     fun setMovieTab(tab: String) {
+        if (_movieTabFilter.value != tab) {
+            clearMovieSelection()
+            if (tab != "all") _selectedMovieFolderName.value = null
+        }
         _movieTabFilter.value = tab
     }
     fun setMovieSort(sort: String) {
-        _movieSort.value = sort
-        if (sort != "random") {
-            _shuffledMovies.value = null
+        setMovieSortInternal(sort)
+    }
+    private fun setMovieSortInternal(sort: String) {
+        if (sort == "random") {
+            reshuffle()
         }
-        viewModelScope.launch {
-            repository.updateSettings { it.copy(defaultMovieSort = sort) }
+        if (_movieSort.value != sort) {
+            _movieSort.value = sort
+            viewModelScope.launch {
+                repository.updateSettings { it.copy(defaultMovieSort = sort) }
+            }
         }
     }
     fun setLayoutMode(mode: String) {
@@ -227,12 +236,14 @@ class MovieViewModel @Inject constructor(
         }
     }
     fun setMovieGroupedByFolder(grouped: Boolean) {
+        if (_isMovieGroupedByFolder.value != grouped) clearMovieSelection()
         _isMovieGroupedByFolder.value = grouped
         if (!grouped) {
             _selectedMovieFolderName.value = null
         }
     }
     fun setSelectedMovieFolderName(folder: String?) {
+        if (_selectedMovieFolderName.value != folder) clearMovieSelection()
         _selectedMovieFolderName.value = folder
     }
     fun resetToExploreRoot() {
@@ -244,15 +255,28 @@ class MovieViewModel @Inject constructor(
         _scrollIndex.value = 0
         _scrollOffset.value = 0
     }
-    fun enqueueMissingThumbnails(context: Context) {
+    @Volatile
+    private var lastThumbnailEnqueueTimeMs = 0L
+
+    fun enqueueMissingThumbnails(context: Context, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastThumbnailEnqueueTimeMs) < 60_000L) return
+        lastThumbnailEnqueueTimeMs = now
         viewModelScope.launch(Dispatchers.IO) {
             val settings = repository.getSettingsDirect()
+            val movies = repository.getAllMoviesDirect()
+            val candidates = movies.asSequence()
+                .filter {
+                    (!it.hasThumbnail || !VideoThumbnailHelper.hasCachedThumbnail(context, it.id, "movie")) &&
+                        (force || !VideoThumbnailHelper.hasPermanentThumbnailFailure(context, it.id, "movie", it.uri))
+                }
+                .map { MediaProcessingEngine.ThumbnailRequest(it.uri, it.id, "movie") }
+                .toList()
+            if (candidates.isEmpty()) return@launch
             val queued = MediaProcessingEngine.enqueueMissingThumbnails(
                 context = context,
                 settings = settings,
-                mediaItems = repository.getAllMoviesDirect().map { movie ->
-                    MediaProcessingEngine.ThumbnailRequest(movie.uri, movie.id, "movie")
-                },
+                mediaItems = candidates,
             )
             android.util.Log.i("MovieViewModel", "Queued $queued missing movie thumbnails")
         }
@@ -541,12 +565,60 @@ class MovieViewModel @Inject constructor(
         _isSmbOnline.value = online
     }
     fun reshuffle() {
-        _shuffledMovies.value = null
+        reshuffleFolders()
     }
     init {
         viewModelScope.launch {
             val settings = repository.getSettingsDirect()
             _movieSort.value = settings.defaultMovieSort
         }
+    }
+}
+
+@androidx.compose.runtime.Immutable
+data class MovieFolderEntry(
+    val key: String,
+    val label: String,
+    val movies: List<Movie>,
+)
+
+private fun buildMovieFolderEntries(
+    movies: List<Movie>,
+    sortOption: String,
+    shuffleSeed: Int,
+): List<MovieFolderEntry> {
+    if (movies.isEmpty()) return emptyList()
+    val grouped = movies.groupBy { MediaFolderIdentity.key(it.folderUri, it.uri) }
+    val folderNames = grouped.mapValues { (_, folderMovies) ->
+        val first = folderMovies.firstOrNull()
+        MediaFolderIdentity.displayName(
+            first?.folderUri.orEmpty(), first?.uri.orEmpty(), first?.folderName.orEmpty(),
+        )
+    }
+    val keys = grouped.keys.toList()
+    val sortedKeys = when (sortOption) {
+        "date_desc" -> keys.sortedByDescending { key -> grouped[key].orEmpty().maxOfOrNull { it.dateAdded } ?: 0L }
+        "date_asc" -> keys.sortedBy { key -> grouped[key].orEmpty().minOfOrNull { it.dateAdded } ?: Long.MAX_VALUE }
+        "name_desc" -> keys.sortedByDescending { folderNames[it].orEmpty().lowercase() }
+        "size_desc" -> keys.sortedByDescending { key -> grouped[key].orEmpty().sumOf { it.size } }
+        "size_asc" -> keys.sortedBy { key -> grouped[key].orEmpty().sumOf { it.size } }
+        "random" -> keys.shuffled(kotlin.random.Random(shuffleSeed))
+        else -> keys.sortedBy { folderNames[it].orEmpty().lowercase() }
+    }
+    val folderNameCounts = folderNames.values.groupingBy { it }.eachCount()
+    return sortedKeys.map { folder ->
+        val folderMovies = grouped[folder].orEmpty()
+        val first = folderMovies.firstOrNull()
+        val displayName = folderNames[folder] ?: "Folder"
+        val duplicateName = (folderNameCounts[displayName] ?: 0) > 1
+        val parentName = MediaFolderIdentity.parentDisplayName(
+            first?.folderUri.orEmpty(), first?.uri.orEmpty(),
+        )
+        val folderLabel = if (duplicateName && parentName != null) "$displayName ($parentName)" else displayName
+        MovieFolderEntry(
+            key = folder,
+            label = folderLabel,
+            movies = folderMovies,
+        )
     }
 }

@@ -163,10 +163,35 @@ fun AppNavigationLayout(
         }
     }
 
+    val isComicMultiSelect by comicViewModel.isComicMultiSelectMode.collectAsState()
+    val comicSearch by comicViewModel.comicSearch.collectAsState()
+    val comicSelectedTags by comicViewModel.comicSelectedTagsFilter.collectAsState()
+    val comicTab by comicViewModel.comicTabFilter.collectAsState()
+
+    val isGalleryMultiSelect by galleryViewModel.isGalleryMultiSelectMode.collectAsState()
+    val gallerySearch by galleryViewModel.gallerySearch.collectAsState()
+    val gallerySelectedTags by galleryViewModel.selectedTagsFilter.collectAsState()
+    val isGalleryFavoriteOnly by galleryViewModel.galleryFavoriteOnlyFilter.collectAsState()
+    val selectedGalleryFolder by galleryViewModel.selectedGalleryFolderName.collectAsState()
+
+    val isMovieMultiSelect by movieViewModel.isMovieMultiSelectMode.collectAsState()
+    val movieSearch by movieViewModel.movieSearch.collectAsState()
+    val movieSelectedTags by movieViewModel.movieSelectedTagsFilter.collectAsState()
+    val movieTab by movieViewModel.movieTabFilter.collectAsState()
+    val selectedMovieFolder by movieViewModel.selectedMovieFolderName.collectAsState()
+
+    val hasInnerBackState = when (currentRoute) {
+        Routes.COMICS -> isComicMultiSelect || comicSearch.isNotEmpty() || comicSelectedTags.isNotEmpty() || comicTab != "all"
+        Routes.GALLERY -> isGalleryMultiSelect || gallerySearch.isNotEmpty() || gallerySelectedTags.isNotEmpty() || isGalleryFavoriteOnly || selectedGalleryFolder != null
+        Routes.MOVIES -> isMovieMultiSelect || movieSearch.isNotEmpty() || movieSelectedTags.isNotEmpty() || movieTab != "all" || selectedMovieFolder != null
+        Routes.SETTINGS -> currentBrowserPath.isNotEmpty()
+        else -> false
+    }
+
     val exitMessage = t("Press back again to exit", "Tekan sekali lagi untuk keluar")
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
     val isCurrentRootTab = currentRoute != null && currentRoute == topLevelHistory.lastOrNull()
-    BackHandler(enabled = isCurrentRootTab) {
+    BackHandler(enabled = isCurrentRootTab && !hasInnerBackState) {
         if (topLevelHistory.size > 1) {
             navigateToPreviousRootTab()
         } else {

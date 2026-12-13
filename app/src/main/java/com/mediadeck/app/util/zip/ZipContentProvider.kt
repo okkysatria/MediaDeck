@@ -23,23 +23,24 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Duration.Companion.milliseconds
 
 class ZipContentProvider : ContentProvider() {
-    private lateinit var pageExtractor: PageExtractor
-    private lateinit var repository: AppRepository
-    private lateinit var cache: SimpleDiskLruCache
     private val scope = CoroutineScope(Dispatchers.IO)
+    private val cache: SimpleDiskLruCache by lazy {
+        val ctx = requireNotNull(context) { "ContentProvider context unavailable" }
+        SimpleDiskLruCache(ctx.cacheDir, "zip_pages")
+    }
+    private val pageExtractor: PageExtractor by lazy {
+        PageExtractor(cache, CacheEntryLock())
+    }
+    private val repository: AppRepository by lazy {
+        val ctx = requireNotNull(context) { "ContentProvider context unavailable" }
+        EntryPointAccessors.fromApplication(ctx.applicationContext, ProviderEntryPoint::class.java).appRepository()
+    }
     @EntryPoint
     @InstallIn(SingletonComponent::class)
     interface ProviderEntryPoint {
         fun appRepository(): AppRepository
     }
-    override fun onCreate(): Boolean {
-        val context = context ?: return false
-        cache = SimpleDiskLruCache(context.cacheDir, "zip_pages")
-        pageExtractor = PageExtractor(cache, CacheEntryLock())
-        val entryPoint = EntryPointAccessors.fromApplication(context.applicationContext, ProviderEntryPoint::class.java)
-        repository = entryPoint.appRepository()
-        return true
-    }
+    override fun onCreate(): Boolean = context != null
     override fun getType(uri: Uri): String? {
         val entry = uri.getQueryParameter("entry") ?: ""
         return when {

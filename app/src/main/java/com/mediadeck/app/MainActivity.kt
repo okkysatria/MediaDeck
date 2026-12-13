@@ -32,7 +32,9 @@ import com.mediadeck.app.viewmodel.MovieViewModel
 import com.mediadeck.app.viewmodel.ScannerViewModel
 import com.mediadeck.app.viewmodel.SettingsViewModel
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @AndroidEntryPoint
@@ -65,7 +67,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        scannerViewModel.autoScanLibrary()
         movieViewModel.setInPipMode(isInPictureInPictureMode)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             val filter = IntentFilter(ACTION_PIP_CONTROL)
@@ -81,6 +82,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
+            delay(400.milliseconds)
+            scannerViewModel.autoScanLibrary()
+        }
+        lifecycleScope.launch {
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 launch {
                     settingsViewModel.isSmbOnline.collect { isOnline ->
@@ -89,6 +94,7 @@ class MainActivity : ComponentActivity() {
                         movieViewModel.setSmbOnline(isOnline)
                     }
                 }
+                delay(400.milliseconds)
                 while (true) {
                     val hasSmbConfigured = with(settingsViewModel.appSettings.value) {
                         smbHost.isNotBlank() ||
@@ -99,7 +105,7 @@ class MainActivity : ComponentActivity() {
                     if (hasSmbConfigured) {
                         settingsViewModel.checkSmbStatus()
                     }
-                    kotlinx.coroutines.delay(10.seconds)
+                    delay(10.seconds)
                 }
             }
         }

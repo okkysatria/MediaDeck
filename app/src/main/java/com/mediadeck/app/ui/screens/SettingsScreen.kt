@@ -36,7 +36,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mediadeck.app.data.settings.AppSettings
 import com.mediadeck.app.ui.components.rememberBottomBarPadding
 import com.mediadeck.app.ui.screens.settings.GeneralSection
 import com.mediadeck.app.ui.screens.settings.ScanSection
@@ -60,7 +59,7 @@ fun SettingsScreen(
     onNavigateBack: (() -> Unit)? = null,
     showBackButton: Boolean = false,
 ) {
-    val settings by settingsViewModel.appSettings.collectAsState(AppSettings())
+    val settings by settingsViewModel.appSettings.collectAsState()
     val scrollState = rememberScrollState()
     val bottomBarPadding = rememberBottomBarPadding(extra = 24.dp)
     LaunchedEffect(settingsViewModel.scrollToTopEvent) {

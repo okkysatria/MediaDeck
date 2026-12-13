@@ -42,9 +42,10 @@ class GalleryViewModel @Inject constructor(
     private val _selectedTagsFilter = MutableStateFlow<Set<String>>(emptySet())
     val selectedTagsFilter = _selectedTagsFilter.asStateFlow()
     private val _galleryFavoriteOnlyFilter = MutableStateFlow(value = false)
+    val galleryFavoriteOnlyFilter = _galleryFavoriteOnlyFilter.asStateFlow()
     private val _galleryMediaType = MutableStateFlow("all")
     val galleryMediaType = _galleryMediaType.asStateFlow()
-    private val _shuffledItems = MutableStateFlow<List<GalleryItem>?>(null)
+    private val _shuffleSeed = MutableStateFlow(kotlin.random.Random.nextInt())
     private val _gallerySort = MutableStateFlow("date_desc")
     val gallerySort = _gallerySort.asStateFlow()
     private val _selectedGalleryIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -66,25 +67,13 @@ class GalleryViewModel @Inject constructor(
     }
     private val _isSmbOnline = MutableStateFlow(value = true)
     val isSmbOnline = _isSmbOnline.asStateFlow()
-    val availableTags: StateFlow<List<String>> = repository.allGalleryItems
-        .debounce(500.milliseconds)
-        .map { items ->
-            items.asSequence()
-                .flatMap { it.tags.split(",") }
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
-                .sorted()
-                .toList()
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private data class GalleryFilterState(
         val search: String,
         val tags: Set<String>,
         val favoriteOnly: Boolean,
         val mediaType: String,
         val sort: String,
-        val shuffled: List<GalleryItem>?,
+        val shuffleSeed: Int,
         val folderName: String?,
     )
     private val galleryFilterState = combine(
@@ -92,13 +81,16 @@ class GalleryViewModel @Inject constructor(
         _selectedTagsFilter,
         _galleryFavoriteOnlyFilter,
         _galleryMediaType,
-        combine(_gallerySort, _shuffledItems, _selectedGalleryFolderName) { sort, shuffled, folder -> Triple(sort, shuffled, folder) },
-    ) { search, tags, favorite, mediaType, triple ->
-        val (sort, shuffled, folder) = triple
-        GalleryFilterState(search, tags, favorite, mediaType, sort, shuffled, folder)
+        combine(_gallerySort, _shuffleSeed) { sort, seed -> sort to seed },
+    ) { search, tags, favorite, mediaType, pair ->
+        val (sort, seed) = pair
+        GalleryFilterState(search, tags, favorite, mediaType, sort, seed, null)
     }
     private val _isGalleryLoaded = MutableStateFlow(value = false)
     val isGalleryLoaded: StateFlow<Boolean> = _isGalleryLoaded.asStateFlow()
+    fun reshuffleFolders() {
+        _shuffleSeed.value = MediaUtils.nextShuffleSeed(_shuffleSeed.value)
+    }
     private val offlineFilteredGalleryItems: Flow<List<GalleryItem>> = combine(
         repository.allGalleryItems,
         repository.appSettings,
@@ -112,7 +104,7 @@ class GalleryViewModel @Inject constructor(
     }
     val appSettings: StateFlow<AppSettings> = repository.appSettings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
-    val filteredGalleryItems: StateFlow<List<GalleryItem>> = combine(
+    val baseFilteredGalleryItems: StateFlow<List<GalleryItem>> = combine(
         offlineFilteredGalleryItems,
         galleryFilterState,
     ) { items, filters ->
@@ -139,9 +131,6 @@ class GalleryViewModel @Inject constructor(
         if (filters.favoriteOnly) {
             list = list.filter { it.isFavorite }
         }
-        if (filters.folderName != null) {
-            list = list.filter { MediaFolderIdentity.key(it.folderUri, it.uri) == filters.folderName }
-        }
         list = when (filters.sort) {
             "date_desc" -> list.sortedByDescending { it.dateAdded }
             "date_asc" -> list.sortedBy { it.dateAdded }
@@ -149,24 +138,33 @@ class GalleryViewModel @Inject constructor(
             "name_desc" -> list.sortedByDescending { it.name.lowercase() }
             "size_desc" -> list.sortedByDescending { it.size }
             "size_asc" -> list.sortedBy { it.size }
-            "random" -> {
-                if (filters.shuffled == null) {
-                    val newlyShuffled = list.shuffled()
-                    viewModelScope.launch {
-                        _shuffledItems.value = newlyShuffled
-                    }
-                    newlyShuffled
-                } else {
-                    val itemMap = list.associateBy { it.id }
-                    filters.shuffled.mapNotNull { itemMap[it.id] }
-                }
-            }
+            "random" -> list.sortedBy { MediaUtils.shuffleRank(it.id, filters.shuffleSeed) }
             else -> list.sortedByDescending { it.dateAdded }
         }
         list
     }
         .onEach { _isGalleryLoaded.value = true }
         .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val galleryFolderEntries: StateFlow<List<GalleryFolderEntry>> = combine(
+        baseFilteredGalleryItems,
+        _gallerySort,
+        _shuffleSeed,
+    ) { items, sort, seed ->
+        buildGalleryFolderEntries(items, sort, seed)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val filteredGalleryItems: StateFlow<List<GalleryItem>> = combine(
+        baseFilteredGalleryItems,
+        _selectedGalleryFolderName,
+    ) { items, folderName ->
+        if (folderName != null) {
+            items.filter { MediaFolderIdentity.key(it.folderUri, it.uri) == folderName }
+        } else {
+            items
+        }
+    }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val galleryTagCounts: StateFlow<Map<String, Int>> = repository.allGalleryItems
         .debounce(500.milliseconds)
@@ -186,6 +184,9 @@ class GalleryViewModel @Inject constructor(
         }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+    val availableTags: StateFlow<List<String>> = galleryTagCounts
+        .map { it.keys.sorted() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     fun setGallerySearch(query: String) {
         _gallerySearch.value = query
     }
@@ -205,9 +206,11 @@ class GalleryViewModel @Inject constructor(
         _selectedTagsFilter.value = emptySet()
     }
     fun setGalleryFavoriteFilter(enabled: Boolean) {
+        if (_galleryFavoriteOnlyFilter.value != enabled) clearGallerySelection()
         _galleryFavoriteOnlyFilter.value = enabled
     }
     fun setGalleryMediaType(type: String) {
+        if (_galleryMediaType.value != type) clearGallerySelection()
         _galleryMediaType.value = type
     }
     fun updateGalleryItemDetails(item: GalleryItem, newFolderName: String, newTags: String, width: Int = 0, height: Int = 0) {
@@ -221,12 +224,14 @@ class GalleryViewModel @Inject constructor(
         }
     }
     fun setGallerySort(sort: String) {
-        _gallerySort.value = sort
-        if (sort != "random") {
-            _shuffledItems.value = null
+        if (sort == "random") {
+            reshuffle()
         }
-        viewModelScope.launch {
-            repository.updateSettings { it.copy(defaultGallerySort = sort) }
+        if (_gallerySort.value != sort) {
+            _gallerySort.value = sort
+            viewModelScope.launch {
+                repository.updateSettings { it.copy(defaultGallerySort = sort) }
+            }
         }
     }
     fun setGalleryGridType(type: String) {
@@ -288,11 +293,12 @@ class GalleryViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val all = repository.getAllGalleryItemsDirect()
             val toDeleteIds = _selectedGalleryIds.value
+            if (toDeleteIds.isEmpty()) return@launch
             val toDeleteItems = all.filter { toDeleteIds.contains(it.id) }
             toDeleteItems.forEach { item ->
                 deletePhysicalFile(context, item.uri)
-                repository.deleteGalleryItem(context, item)
             }
+            repository.deleteGalleryItemsByIds(context, toDeleteItems.map { it.id })
             withContext(Dispatchers.Main) {
                 clearGallerySelection()
             }
@@ -305,12 +311,14 @@ class GalleryViewModel @Inject constructor(
         }
     }
     fun setGalleryGroupedByFolder(grouped: Boolean) {
+        if (_isGalleryGroupedByFolder.value != grouped) clearGallerySelection()
         _isGalleryGroupedByFolder.value = grouped
         if (!grouped) {
             _selectedGalleryFolderName.value = null
         }
     }
     fun setSelectedGalleryFolderName(folder: String?) {
+        if (_selectedGalleryFolderName.value != folder) clearGallerySelection()
         _selectedGalleryFolderName.value = folder
     }
     fun resetToExploreRoot() {
@@ -322,15 +330,28 @@ class GalleryViewModel @Inject constructor(
         _scrollIndex.value = 0
         _scrollOffset.value = 0
     }
-    fun enqueueMissingThumbnails(context: Context) {
+    @Volatile
+    private var lastThumbnailEnqueueTimeMs = 0L
+
+    fun enqueueMissingThumbnails(context: Context, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastThumbnailEnqueueTimeMs) < 60_000L) return
+        lastThumbnailEnqueueTimeMs = now
         viewModelScope.launch(Dispatchers.IO) {
             val settings = repository.getSettingsDirect()
+            val items = repository.getAllGalleryItemsDirect()
+            val candidates = items.asSequence()
+                .filter {
+                    (!it.hasThumbnail || !VideoThumbnailHelper.hasCachedThumbnail(context, it.id, "gallery")) &&
+                        (force || !VideoThumbnailHelper.hasPermanentThumbnailFailure(context, it.id, "gallery", it.uri))
+                }
+                .map { MediaProcessingEngine.ThumbnailRequest(it.uri, it.id, "gallery") }
+                .toList()
+            if (candidates.isEmpty()) return@launch
             val queued = MediaProcessingEngine.enqueueMissingThumbnails(
                 context = context,
                 settings = settings,
-                mediaItems = repository.getAllGalleryItemsDirect().map { (id, uri) ->
-                    MediaProcessingEngine.ThumbnailRequest(uri, id, "gallery")
-                },
+                mediaItems = candidates,
             )
             android.util.Log.i("GalleryViewModel", "Queued $queued missing gallery thumbnails")
         }
@@ -380,12 +401,80 @@ class GalleryViewModel @Inject constructor(
         _isSmbOnline.value = online
     }
     fun reshuffle() {
-        _shuffledItems.value = null
+        reshuffleFolders()
     }
     init {
         viewModelScope.launch {
             val settings = repository.getSettingsDirect()
             _gallerySort.value = settings.defaultGallerySort
         }
+    }
+}
+
+@androidx.compose.runtime.Immutable
+data class GalleryFolderEntry(
+    val key: String,
+    val label: String,
+    val sortName: String,
+    val count: Int,
+    val covers: List<GalleryItem>,
+    val latestDate: Long,
+    val earliestDate: Long,
+    val totalSize: Long,
+)
+
+private fun buildGalleryFolderEntries(
+    items: List<GalleryItem>,
+    sortOption: String,
+    shuffleSeed: Int,
+): List<GalleryFolderEntry> {
+    if (items.isEmpty()) return emptyList()
+    val groups = LinkedHashMap<String, MutableList<GalleryItem>>()
+    for (media in items) {
+        val key = MediaFolderIdentity.key(media.folderUri, media.uri)
+        groups.getOrPut(key) { ArrayList() }.add(media)
+    }
+    val names = HashMap<String, String>(groups.size * 2)
+    val nameCounts = HashMap<String, Int>()
+    for ((key, list) in groups) {
+        val first = list.first()
+        val name = MediaFolderIdentity.displayName(
+            first.folderUri, first.uri, first.folderName,
+        )
+        names[key] = name
+        nameCounts[name] = (nameCounts[name] ?: 0) + 1
+    }
+    val entries = ArrayList<GalleryFolderEntry>(groups.size)
+    for ((key, list) in groups) {
+        val first = list.first()
+        val name = names[key].orEmpty()
+        val latest = list.maxOf { it.dateAdded }
+        val earliest = list.minOf { it.dateAdded }
+        val total = list.sumOf { it.size }
+        val label = if ((nameCounts[name] ?: 0) > 1) {
+            val parent = MediaFolderIdentity.parentDisplayName(first.folderUri, first.uri)
+            if (parent != null) "$name ($parent)" else name
+        } else name
+        entries.add(
+            GalleryFolderEntry(
+                key = key,
+                label = label,
+                sortName = name.lowercase(),
+                count = list.size,
+                covers = list.take(4),
+                latestDate = latest,
+                earliestDate = earliest,
+                totalSize = total,
+            )
+        )
+    }
+    return when (sortOption) {
+        "date_desc" -> entries.sortedByDescending { it.latestDate }
+        "date_asc" -> entries.sortedBy { it.earliestDate }
+        "name_desc" -> entries.sortedByDescending { it.sortName }
+        "size_desc" -> entries.sortedByDescending { it.totalSize }
+        "size_asc" -> entries.sortedBy { it.totalSize }
+        "random" -> entries.shuffled(kotlin.random.Random(shuffleSeed))
+        else -> entries.sortedBy { it.sortName }
     }
 }

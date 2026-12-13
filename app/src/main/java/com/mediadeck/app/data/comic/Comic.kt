@@ -5,7 +5,12 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 @Entity(
     tableName = "comics",
-    indices = [Index(value = ["folderUri"], unique = true)]
+    indices = [
+        Index(value = ["folderUri"], unique = true),
+        Index(value = ["dateAdded"]),
+        Index(value = ["lastReadTime"]),
+        Index(value = ["isFavorite"]),
+    ]
 )
 data class Comic(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

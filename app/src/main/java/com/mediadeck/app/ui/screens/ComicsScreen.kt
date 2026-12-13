@@ -112,6 +112,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.size.Precision
 import com.mediadeck.app.data.comic.Comic
 import com.mediadeck.app.ui.components.ActiveFilterBanner
 import com.mediadeck.app.ui.components.ContinueHeroCard
@@ -169,6 +172,7 @@ fun ComicsScreen(
 ) {
     val context = LocalContext.current
     val comics by viewModel.filteredComics.collectAsState()
+    val folderGroups by viewModel.comicFolderGroups.collectAsState()
     val isComicsLoaded by viewModel.isComicsLoaded.collectAsState()
     val tags by viewModel.comicAvailableTags.collectAsState()
     val selectedTags by viewModel.comicSelectedTagsFilter.collectAsState()
@@ -457,13 +461,6 @@ fun ComicsScreen(
                     val displayHero = if (
                         activeTab == "all" && search.isEmpty() && selectedTags.isEmpty() && !isMultiSelect
                     ) heroComic else null
-                    val folderGroups = remember(comics, groupByFolder) {
-                        if (groupByFolder) {
-                            comics.groupBy { it.parentFolderName.ifBlank { "-" } }.entries.toList()
-                        } else {
-                            emptyList()
-                        }
-                    }
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         LazyVerticalGrid(
                             state = gridState,
@@ -781,9 +778,19 @@ fun ComicCard(
 ) {
     EnsureComicMetadata(comic, viewModel)
 
+    val context = LocalContext.current
     val progressFraction = comicProgressFraction(comic)
     val coverShape = RoundedCornerShape(20.dp)
-    val coverModel = remember(comic.coverUri) { comic.coverUri.toUri() }
+    val coverModel = remember(comic.coverUri, context) {
+        comic.coverUri.takeIf { it.isNotBlank() }?.let { uri ->
+            ImageRequest.Builder(context)
+                .data(uri.toUri())
+                .size(480)
+                .precision(Precision.INEXACT)
+                .crossfade(enable = false)
+                .build()
+        }
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
@@ -802,7 +809,7 @@ fun ComicCard(
                 )
                 .then(if (isSelected) Modifier.border(2.dp, DeckAccentBlue, coverShape) else Modifier),
         ) {
-            if (comic.coverUri.isNotBlank()) {
+            if (coverModel != null) {
                 AsyncImage(
                     model = coverModel,
                     contentDescription = null,
@@ -1120,9 +1127,19 @@ fun ComicListItem(
 ) {
     EnsureComicMetadata(comic, viewModel)
 
+    val context = LocalContext.current
     val progressFraction = comicProgressFraction(comic)
     val pgs = t("pgs", "hlm")
-    val coverModel = remember(comic.coverUri) { comic.coverUri.toUri() }
+    val coverModel = remember(comic.coverUri, context) {
+        comic.coverUri.takeIf { it.isNotBlank() }?.let { uri ->
+            ImageRequest.Builder(context)
+                .data(uri.toUri())
+                .size(480)
+                .precision(Precision.INEXACT)
+                .crossfade(enable = false)
+                .build()
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -1150,7 +1167,7 @@ fun ComicListItem(
                     .background(DeckSurfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
-                if (comic.coverUri.isNotBlank()) {
+                if (coverModel != null) {
                     AsyncImage(
                         model = coverModel,
                         contentDescription = null,
@@ -1266,6 +1283,6 @@ private fun comicSortLabel(key: String): String = when (key) {
     "last_read_desc" -> t("Last Read", "Terakhir Dibaca")
     "pages_desc" -> t("Most Pages", "Halaman Terbanyak")
     "pages_asc" -> t("Fewest Pages", "Halaman Tersedikit")
-    "random" -> t("Shuffle / Random", "Acak")
+    "random" -> t("Random", "Acak")
     else -> t("Newest Added", "Terbaru Ditambahkan")
 }

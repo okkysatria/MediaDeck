@@ -79,13 +79,11 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -152,7 +150,6 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.foundation.lazy.items as lazyRowItems
 
@@ -238,80 +235,6 @@ internal fun saveToDownloads(context: Context, item: GalleryItem): Boolean {
 }
 
 
-@Immutable
-private data class FolderEntry(
-    val key: String,
-    val label: String,
-    val sortName: String,
-    val count: Int,
-    val covers: List<GalleryItem>,
-    val latestDate: Long,
-    val earliestDate: Long,
-    val totalSize: Long,
-)
-
-private fun buildFolderEntries(
-    items: List<GalleryItem>,
-    sortOption: String,
-    shuffleSeed: Int,
-    keyOf: (GalleryItem) -> String,
-): List<FolderEntry> {
-    if (items.isEmpty()) return emptyList()
-
-
-    val groups = LinkedHashMap<String, MutableList<GalleryItem>>()
-    for (media in items) {
-        groups.getOrPut(keyOf(media)) { ArrayList() }.add(media)
-    }
-
-    val names = HashMap<String, String>(groups.size * 2)
-    val nameCounts = HashMap<String, Int>()
-    for ((key, list) in groups) {
-        val first = list.first()
-        val name = MediaFolderIdentity.displayName(
-            first.folderUri, first.uri, first.folderName
-        )
-        names[key] = name
-        nameCounts[name] = (nameCounts[name] ?: 0) + 1
-    }
-
-    val entries = ArrayList<FolderEntry>(groups.size)
-    for ((key, list) in groups) {
-        val first = list.first()
-        val name = names[key].orEmpty()
-        val latest = list.maxOf { it.dateAdded }
-        val earliest = list.minOf { it.dateAdded }
-        val total = list.sumOf { it.size }
-        val label = if ((nameCounts[name] ?: 0) > 1) {
-            val parent = MediaFolderIdentity.parentDisplayName(first.folderUri, first.uri)
-            if (parent != null) "$name ($parent)" else name
-        } else name
-        entries.add(
-            FolderEntry(
-                key = key,
-                label = label,
-                sortName = name.lowercase(),
-                count = list.size,
-                covers = list.take(4),
-                latestDate = latest,
-                earliestDate = earliest,
-                totalSize = total,
-            )
-        )
-    }
-
-    return when (sortOption) {
-        "date_desc" -> entries.sortedByDescending { it.latestDate }
-        "date_asc" -> entries.sortedBy { it.earliestDate }
-        "name_desc" -> entries.sortedByDescending { it.sortName }
-        "size_desc" -> entries.sortedByDescending { it.totalSize }
-        "size_asc" -> entries.sortedBy { it.totalSize }
-        "random" -> entries.shuffled(Random(shuffleSeed))
-        else -> entries.sortedBy { it.sortName }
-    }
-}
-
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GalleryScreen(
@@ -324,13 +247,18 @@ fun GalleryScreen(
     val scope = rememberCoroutineScope()
 
 
-    val items by viewModel.filteredGalleryItems.collectAsState()
+    val baseItems by viewModel.baseFilteredGalleryItems.collectAsState()
+    val folderEntries by viewModel.galleryFolderEntries.collectAsState()
     val isGalleryLoaded by viewModel.isGalleryLoaded.collectAsState()
     val search by viewModel.gallerySearch.collectAsState()
     val settings by viewModel.appSettings.collectAsState()
     val isSmbOnline by viewModel.isSmbOnline.collectAsState()
     val isGroupedByFolder by viewModel.isGalleryGroupedByFolder.collectAsState()
     val selectedFolderName by viewModel.selectedGalleryFolderName.collectAsState()
+    val items = remember(baseItems, selectedFolderName) {
+        if (selectedFolderName == null) baseItems
+        else baseItems.filter { MediaFolderIdentity.key(it.folderUri, it.uri) == selectedFolderName }
+    }
     val selectedIds by viewModel.selectedGalleryIds.collectAsState()
     val isMultiSelect by viewModel.isGalleryMultiSelectMode.collectAsState()
     val sortOption by viewModel.gallerySort.collectAsState()
@@ -350,50 +278,28 @@ fun GalleryScreen(
 
     var isTagsPanelExpanded by remember { mutableStateOf(selectedTags.isNotEmpty()) }
     var isSearchingLocal by rememberSaveable { mutableStateOf(search.isNotEmpty()) }
+    val isSearching = isSearchingLocal || search.isNotEmpty()
     var activeSheet by remember { mutableStateOf<GallerySheet?>(null) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
-    var isFavoriteFilterActive by rememberSaveable { mutableStateOf(false) }
+    val isFavoriteFilterActive by viewModel.galleryFavoriteOnlyFilter.collectAsState()
     var itemToDelete by remember { mutableStateOf<GalleryItem?>(null) }
-    var shuffleSeed by rememberSaveable { mutableIntStateOf(Random.nextInt()) }
 
-    val folderKeyCache = remember { HashMap<Long, Pair<Any?, String>>() }
-    val folderEntries = remember(items, showFolders, sortOption, shuffleSeed) {
-        if (!showFolders) {
-            emptyList()
-        } else {
-            buildFolderEntries(items, sortOption, shuffleSeed) { media ->
-                val cached = folderKeyCache[media.id]
-                if (cached != null && cached.first == media.folderUri) {
-                    cached.second
-                } else {
-                    MediaFolderIdentity.key(media.folderUri, media.uri).also {
-                        folderKeyCache[media.id] = media.folderUri to it
-                    }
-                }
-            }
-        }
-    }
-    LaunchedEffect(showFolders, folderEntries) {
-        if (showFolders) {
-            folderEntries.forEach { entry ->
-                viewModel.enqueueFolderThumbnail(context, "gallery:${entry.key}", entry.covers)
-            }
-        }
-    }
     val selectedLookup = remember(selectedIds) { selectedIds.toHashSet() }
 
 
     val firstItem = items.firstOrNull()
-    val computedFolderTitle = remember(selectedFolderName, firstItem?.id) {
+    val computedFolderTitle = remember(selectedFolderName, firstItem?.id, folderEntries) {
         val key = selectedFolderName
-        if (key == null || firstItem == null) {
+        if (key == null) {
             null
         } else {
-            MediaFolderIdentity.displayName(
-                firstItem.folderUri.ifEmpty { key },
-                firstItem.uri.ifEmpty { key },
-                firstItem.folderName,
-            )
+            folderEntries.firstOrNull { it.key == key }?.label ?: firstItem?.let {
+                MediaFolderIdentity.displayName(
+                    it.folderUri.ifEmpty { key },
+                    it.uri.ifEmpty { key },
+                    it.folderName,
+                )
+            }
         }
     }
     var lastFolderTitle by remember(selectedFolderName) { mutableStateOf<String?>(null) }
@@ -475,10 +381,10 @@ fun GalleryScreen(
     }
 
 
-    BackHandler(enabled = isSearchingLocal || isTagsPanelExpanded || isMultiSelect || isFavoriteFilterActive || search.isNotEmpty() || selectedTags.isNotEmpty() || selectedFolderName != null) {
+    BackHandler(enabled = isMultiSelect || isSearching || isTagsPanelExpanded || isFavoriteFilterActive || selectedTags.isNotEmpty() || selectedFolderName != null) {
         when {
             isMultiSelect -> viewModel.clearGallerySelection()
-            isSearchingLocal || search.isNotEmpty() -> {
+            isSearching -> {
                 viewModel.setGallerySearch("")
                 isSearchingLocal = false
             }
@@ -488,7 +394,6 @@ fun GalleryScreen(
             }
             isFavoriteFilterActive -> {
                 viewModel.setGalleryFavoriteFilter(false)
-                isFavoriteFilterActive = false
             }
             selectedFolderName != null -> {
                 viewModel.setSelectedGalleryFolderName(null)
@@ -541,28 +446,30 @@ fun GalleryScreen(
         "date_asc" to t("Oldest Added", "Terlama Ditambahkan"),
         "size_desc" to t("Largest Size", "Ukuran Terbesar"),
         "size_asc" to t("Smallest Size", "Ukuran Terkecil"),
-        "random" to t("Shuffle / Random", "Acak"),
+        "random" to t("Random", "Acak"),
     )
 
     Scaffold(
         topBar = {
-            if (isSearchingLocal || isMultiSelect) {
+            if (isMultiSelect || isSearching) {
                 TopAppBar(
                     modifier = Modifier.clickable { viewModel.requestScrollToTop() },
                     navigationIcon = {
-                        if (isSearchingLocal) {
+                        if (isMultiSelect) {
+                            MediaSelectionExitButton(onClick = { viewModel.clearGallerySelection() })
+                        } else {
                             IconButton(onClick = {
                                 viewModel.setGallerySearch("")
                                 isSearchingLocal = false
                             }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Back", "Kembali"))
                             }
-                        } else if (isMultiSelect) {
-                            MediaSelectionExitButton(onClick = { viewModel.clearGallerySelection() })
                         }
                     },
                     title = {
-                        if (isSearchingLocal) {
+                        if (isMultiSelect) {
+                            MediaSelectionCountTitle(selectedIds.size)
+                        } else {
                             TextField(
                                 value = search,
                                 onValueChange = { viewModel.setGallerySearch(it) },
@@ -595,8 +502,6 @@ fun GalleryScreen(
                                     .padding(end = 12.dp)
                                     .focusRequester(focusRequester),
                             )
-                        } else {
-                            MediaSelectionCountTitle(selectedIds.size)
                         }
                     },
                     actions = {
@@ -624,7 +529,6 @@ fun GalleryScreen(
             onRefresh = {
                 if (sortOption == "random") {
                     viewModel.reshuffle()
-                    shuffleSeed = Random.nextInt()
                 }
                 scannerViewModel.autoScanLibrary(true, "gallery")
             },
@@ -637,7 +541,6 @@ fun GalleryScreen(
                         AssistChip(
                             onClick = {
                                 viewModel.setGalleryFavoriteFilter(false)
-                                isFavoriteFilterActive = false
                             },
                             label = { Text(t("Favorites", "Favorit"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
                             leadingIcon = { Icon(Icons.Default.Favorite, null, tint = DeckBadgeRed, modifier = Modifier.size(18.dp)) },
@@ -727,6 +630,9 @@ fun GalleryScreen(
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
                                         rowEntries.forEach { entry ->
+                                            LaunchedEffect(entry.key) {
+                                                viewModel.enqueueFolderThumbnail(context, "gallery:${entry.key}", entry.covers)
+                                            }
                                             Box(modifier = Modifier.weight(1f)) {
                                                 if (isTitleOnly) {
                                                     FolderGroupListItem(
@@ -865,9 +771,7 @@ fun GalleryScreen(
                     label = t("Favorites", "Favorit"),
                     active = isFavoriteFilterActive,
                     onClick = {
-                        val enabled = !isFavoriteFilterActive
-                        isFavoriteFilterActive = enabled
-                        viewModel.setGalleryFavoriteFilter(enabled)
+                        viewModel.setGalleryFavoriteFilter(!isFavoriteFilterActive)
                         activeSheet = null
                     },
                 )

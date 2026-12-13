@@ -180,9 +180,19 @@ object MediaProcessingEngine {
     )
     private fun isSuppressed(task: ProcessingTask, force: Boolean): Boolean {
         val key = mediaTaskKey(task)
+        if (force) {
+            failedMediaUntil.remove(key)
+            if (!task.skipThumbnail) {
+                VideoThumbnailHelper.clearPermanentThumbnailFailure(task.context, task.mediaId, task.thumbnailVariant)
+            }
+            return false
+        }
+        if (!task.skipThumbnail && VideoThumbnailHelper.hasPermanentThumbnailFailure(task.context, task.mediaId, task.thumbnailVariant, task.uri)) {
+            return true
+        }
         val now = System.currentTimeMillis()
         val failedUntil = failedMediaUntil[key] ?: return false
-        if (force || now >= failedUntil) {
+        if (now >= failedUntil) {
             failedMediaUntil.remove(key, failedUntil)
             return false
         }
@@ -205,7 +215,10 @@ object MediaProcessingEngine {
         folderKey: String? = null,
     ): Int {
         val missingTasks = mediaItems.asSequence()
-            .filterNot { VideoThumbnailHelper.hasCachedThumbnail(context, it.mediaId, it.variant) }
+            .filterNot {
+                VideoThumbnailHelper.hasCachedThumbnail(context, it.mediaId, it.variant) ||
+                    VideoThumbnailHelper.hasPermanentThumbnailFailure(context, it.mediaId, it.variant, it.uri)
+            }
             .let { requests ->
                 if (folderKey == null) requests else requests.sortedBy { it.sortKey.orEmpty() }
             }
@@ -285,7 +298,16 @@ object MediaProcessingEngine {
                     if (!canRetry) {
                         Log.e("MediaProcessingEngine", "Gagal permanen memproses ${task.uri}", e)
                         if (!task.skipThumbnail) {
-                            failedMediaUntil[mediaTaskKey(task)] = System.currentTimeMillis() + FAILED_TASK_TTL_MS
+                            if (isPermanentFailure(e)) {
+                                VideoThumbnailHelper.markPermanentThumbnailFailure(
+                                    task.context,
+                                    task.mediaId,
+                                    task.thumbnailVariant,
+                                    task.uri,
+                                )
+                            } else {
+                                failedMediaUntil[mediaTaskKey(task)] = System.currentTimeMillis() + FAILED_TASK_TTL_MS
+                            }
                         }
                         runCatching { task.onComplete("") }
                         return
@@ -300,7 +322,37 @@ object MediaProcessingEngine {
             }
         }
     }
+    private fun isNonTransientSmbError(error: Throwable): Boolean {
+        var current: Throwable? = error
+        while (current != null) {
+            if (current is java.io.FileNotFoundException || current.javaClass.simpleName == "SmbAuthException") {
+                return true
+            }
+            if (current.javaClass.simpleName == "SmbException") {
+                val msg = current.message.orEmpty()
+                if (msg.contains("cannot find the file", ignoreCase = true) ||
+                    msg.contains("cannot find the path", ignoreCase = true) ||
+                    msg.contains("NT_STATUS_OBJECT_NAME_NOT_FOUND", ignoreCase = true) ||
+                    msg.contains("NT_STATUS_OBJECT_PATH_NOT_FOUND", ignoreCase = true) ||
+                    msg.contains("NT_STATUS_NO_SUCH_FILE", ignoreCase = true)
+                ) {
+                    return true
+                }
+            }
+            current = current.cause
+        }
+        return false
+    }
+    private fun isPermanentFailure(error: Throwable): Boolean {
+        var current: Throwable? = error
+        while (current != null) {
+            if (current is PermanentThumbnailException) return true
+            current = current.cause
+        }
+        return isNonTransientSmbError(error)
+    }
     private fun isTransientIoFailure(error: Throwable): Boolean {
+        if (isNonTransientSmbError(error)) return false
         var current: Throwable? = error
         while (current != null) {
             if (current is java.io.IOException ||
@@ -460,6 +512,9 @@ object MediaProcessingEngine {
         try {
             Log.d("MediaProcessingEngine", "Generating mosaic for folder: ${task.folderKey}")
             for ((uri, mediaId, thumbnailVariant) in task.mediaItems.take(4)) {
+                if (VideoThumbnailHelper.hasPermanentThumbnailFailure(task.context, mediaId, thumbnailVariant, uri)) {
+                    continue
+                }
                 val processingTask = ProcessingTask(
                     context = task.context,
                     uri = uri,

@@ -109,4 +109,17 @@ object MediaUtils {
             String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
         }
     }
+    fun nextShuffleSeed(current: Int): Int {
+        var next = kotlin.random.Random.nextInt()
+        while (next == current) {
+            next = kotlin.random.Random.nextInt()
+        }
+        return next
+    }
+    fun shuffleRank(id: Long, seed: Int): Long {
+        var x = id xor (seed.toLong() * -7046029254386353131L)
+        x = (x xor (x ushr 30)) * -4658895280553007687L
+        x = (x xor (x ushr 27)) * -7723592293110705685L
+        return x xor (x ushr 31)
+    }
 }

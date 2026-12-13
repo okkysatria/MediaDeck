@@ -43,7 +43,7 @@ class ComicViewModel @Inject constructor(
     val comicTabFilter = _comicTabFilter.asStateFlow()
     private val _comicSort = MutableStateFlow("name_asc")
     val comicSort = _comicSort.asStateFlow()
-    private val _shuffledComics = MutableStateFlow<List<Comic>?>(null)
+    private val _shuffleSeed = MutableStateFlow(kotlin.random.Random.nextInt())
     private val _comicSelectedTagsFilter = MutableStateFlow<Set<String>>(emptySet())
     val comicSelectedTagsFilter = _comicSelectedTagsFilter.asStateFlow()
     private val _selectedComicIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -66,7 +66,7 @@ class ComicViewModel @Inject constructor(
         val tab: String,
         val sort: String,
         val tags: Set<String>,
-        val shuffled: List<Comic>?,
+        val shuffleSeed: Int,
     )
     private val _isComicsLoaded = MutableStateFlow(value = false)
     val isComicsLoaded: StateFlow<Boolean> = _isComicsLoaded.asStateFlow()
@@ -88,9 +88,9 @@ class ComicViewModel @Inject constructor(
             _comicTabFilter,
             _comicSort,
             _comicSelectedTagsFilter,
-            _shuffledComics,
-        ) { search, tab, sort, tags, shuffled ->
-            ComicFilters(search, tab, sort, tags, shuffled)
+            _shuffleSeed,
+        ) { search, tab, sort, tags, shuffleSeed ->
+            ComicFilters(search, tab, sort, tags, shuffleSeed)
         },
     ) { items, filters ->
         if (items.isEmpty()) return@combine emptyList()
@@ -121,16 +121,7 @@ class ComicViewModel @Inject constructor(
                 "pages_desc" -> list = list.sortedByDescending { it.totalPages }
                 "pages_asc" -> list = list.sortedBy { it.totalPages }
                 "random" -> {
-                    list = if (filters.shuffled == null) {
-                        val newlyShuffled = list.shuffled()
-                        viewModelScope.launch {
-                            _shuffledComics.value = newlyShuffled
-                        }
-                        newlyShuffled
-                    } else {
-                        val itemMap = list.associateBy { it.id }
-                        filters.shuffled.mapNotNull { itemMap[it.id] }
-                    }
+                    list = list.sortedBy { com.mediadeck.app.util.media.MediaUtils.shuffleRank(it.id, filters.shuffleSeed) }
                 }
                 else -> list = list.sortedBy { it.title }
             }
@@ -138,6 +129,14 @@ class ComicViewModel @Inject constructor(
         list
     }
         .onEach { _isComicsLoaded.value = true }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val comicFolderGroups: StateFlow<List<Pair<String, List<Comic>>>> = filteredComics
+        .map { items ->
+            items.groupBy { it.parentFolderName.ifBlank { "-" } }
+                .entries
+                .map { it.key to it.value }
+        }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val comicTagCounts: StateFlow<Map<String, Int>> = repository.allComics
@@ -160,17 +159,8 @@ class ComicViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     val appSettings: StateFlow<AppSettings> = repository.appSettings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
-    val comicAvailableTags: StateFlow<List<String>> = repository.allComics
-        .debounce(500.milliseconds)
-        .map { items ->
-            items.asSequence()
-                .flatMap { it.tags.split(",") }
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
-                .sorted()
-                .toList()
-        }
+    val comicAvailableTags: StateFlow<List<String>> = comicTagCounts
+        .map { it.keys.sorted() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val heroComic: StateFlow<Comic?> = repository.allComics
         .map { items ->
@@ -258,12 +248,14 @@ class ComicViewModel @Inject constructor(
         _comicTabFilter.value = tab
     }
     fun setComicSort(sort: String) {
-        _comicSort.value = sort
-        if (sort != "random") {
-            _shuffledComics.value = null
+        if (sort == "random") {
+            _shuffleSeed.value = com.mediadeck.app.util.media.MediaUtils.nextShuffleSeed(_shuffleSeed.value)
         }
-        viewModelScope.launch {
-            repository.updateSettings { it.copy(defaultComicSort = sort) }
+        if (_comicSort.value != sort) {
+            _comicSort.value = sort
+            viewModelScope.launch {
+                repository.updateSettings { it.copy(defaultComicSort = sort) }
+            }
         }
     }
     fun setLayoutMode(mode: String) {
@@ -508,6 +500,6 @@ class ComicViewModel @Inject constructor(
         _scrollOffset.value = offset
     }
     fun reshuffle() {
-        _shuffledComics.value = null
+        _shuffleSeed.value = com.mediadeck.app.util.media.MediaUtils.nextShuffleSeed(_shuffleSeed.value)
     }
 }

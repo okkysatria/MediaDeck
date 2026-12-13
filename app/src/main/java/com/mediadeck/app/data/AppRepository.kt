@@ -30,6 +30,9 @@ class AppRepository(
             val thumbFolder = File(context.filesDir, "thumbnails")
             if (thumbFolder.exists()) {
                 File(thumbFolder, VideoThumbnailHelper.getCacheFilename(mediaId)).delete()
+                File(thumbFolder, VideoThumbnailHelper.getFailureMarkerFilename(mediaId)).delete()
+                File(thumbFolder, VideoThumbnailHelper.getFailureMarkerFilename(mediaId, "movie")).delete()
+                File(thumbFolder, VideoThumbnailHelper.getFailureMarkerFilename(mediaId, "gallery")).delete()
                 File(thumbFolder, "vthumb_v1_$mediaId.jpg").delete()
                 File(thumbFolder, "vthumb_v1_view_$mediaId.jpg").delete()
             }

@@ -8,6 +8,7 @@ import com.mediadeck.app.data.gallery.GalleryItem
 import com.mediadeck.app.data.movie.Movie
 import com.mediadeck.app.util.cache.CacheEntryLock
 import com.mediadeck.app.util.cache.SimpleDiskLruCache
+import com.mediadeck.app.util.media.VideoThumbnailHelper
 import com.mediadeck.app.util.smb.SmbContentProvider
 import com.mediadeck.app.util.zip.ExtractResult
 import com.mediadeck.app.util.zip.PageExtractor
@@ -146,5 +147,26 @@ class SecurityAndRepositoryFixesTest {
         assertTrue(missingSource is ExtractResult.SourceMissing)
 
         tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun videoThumbnailHelper_persistsAndClearsPermanentFailureMarkers() {
+        val uriA = "content://com.mediadeck.app.smbprovider/192.168.1.50/NAS/Video/broken.ts"
+        val uriB = "content://com.mediadeck.app.smbprovider/192.168.1.50/NAS/Video/other.ts"
+
+        VideoThumbnailHelper.markPermanentThumbnailFailure(context, 42L, "movie", uriA)
+        assertTrue(VideoThumbnailHelper.hasPermanentThumbnailFailure(context, 42L, "movie", uriA))
+
+        // Survives in-memory cache eviction (cold app restart simulation).
+        VideoThumbnailHelper.clearMemoryCache()
+        assertTrue(VideoThumbnailHelper.hasPermanentThumbnailFailure(context, 42L, "movie", uriA))
+
+        // Invalidated if a different URI occupies the same ID.
+        assertFalse(VideoThumbnailHelper.hasPermanentThumbnailFailure(context, 42L, "movie", uriB))
+
+        // Cleared when thumbnail cache is wiped.
+        VideoThumbnailHelper.markPermanentThumbnailFailure(context, 42L, "movie", uriA)
+        repository.clearAllThumbnails(context)
+        assertFalse(VideoThumbnailHelper.hasPermanentThumbnailFailure(context, 42L, "movie", uriA))
     }
 }

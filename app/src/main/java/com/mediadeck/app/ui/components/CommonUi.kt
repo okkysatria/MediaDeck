@@ -125,6 +125,7 @@ import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.mediadeck.app.ui.theme.DeckAccentBlue
 import com.mediadeck.app.ui.theme.DeckAccentPillBg
 import com.mediadeck.app.ui.theme.DeckBackground
@@ -642,6 +643,8 @@ fun AsyncThumbnailImage(
         source?.let {
             ImageRequest.Builder(context)
                 .data(it.uri)
+                .size(480)
+                .precision(Precision.INEXACT)
                 .crossfade(enable = false)
                 .memoryCacheKey(it.cacheKey)
                 .diskCacheKey(it.cacheKey)
@@ -750,8 +753,17 @@ fun FolderGroupCard(
         if (thumbnailContent != null) {
             thumbnailContent()
         } else if (mosaicUri != null && showThumbnail) {
+            val context = LocalContext.current
+            val mosaicRequest = remember(mosaicUri, context) {
+                ImageRequest.Builder(context)
+                    .data(mosaicUri)
+                    .size(480)
+                    .precision(Precision.INEXACT)
+                    .crossfade(enable = false)
+                    .build()
+            }
             AsyncImage(
-                model = mosaicUri,
+                model = mosaicRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -947,8 +959,17 @@ fun FolderGroupListItem(
                 if (thumbnailContent != null) {
                     thumbnailContent()
                 } else if (mosaicUri != null) {
+                    val context = LocalContext.current
+                    val mosaicRequest = remember(mosaicUri, context) {
+                        ImageRequest.Builder(context)
+                            .data(mosaicUri)
+                            .size(480)
+                            .precision(Precision.INEXACT)
+                            .crossfade(enable = false)
+                            .build()
+                    }
                     AsyncImage(
-                        model = mosaicUri,
+                        model = mosaicRequest,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -1089,21 +1110,37 @@ private fun DraggableScrollbar(source: ScrollbarSource, modifier: Modifier = Mod
     val pillAlpha = animateFloatAsState(if (isActive) 0.9f else 0.3f, label = "scrollbarAlpha")
 
     val thumbFraction by remember(source) {
-        derivedStateOf { (source.visibleCount.toFloat() / source.totalItems).coerceIn(0.1f, 1f) }
+        derivedStateOf {
+            val total = source.totalItems
+            val visible = source.visibleCount
+            if (total <= 0 || visible <= 0) {
+                1f
+            } else {
+                (visible.toFloat() / total.toFloat()).takeIf { it.isFinite() }?.coerceIn(0.1f, 1f) ?: 1f
+            }
+        }
     }
     val scrollFraction by remember(source) {
         derivedStateOf {
             val maxScroll = (source.totalItems - source.visibleCount).coerceAtLeast(1)
-            (source.firstVisibleIndex.toFloat() / maxScroll).coerceIn(0f, 1f)
+            (source.firstVisibleIndex.toFloat() / maxScroll.toFloat())
+                .takeIf { it.isFinite() }
+                ?.coerceIn(0f, 1f)
+                ?: 0f
         }
     }
 
-    fun thumbHeightPx(): Int =
-        (trackHeightPx * thumbFraction).roundToInt().coerceIn(1, trackHeightPx.roundToInt().coerceAtLeast(1))
+    fun thumbHeightPx(): Int {
+        val safeTrack = trackHeightPx.takeIf { it.isFinite() && it > 0f } ?: return 1
+        val safeFraction = thumbFraction.takeIf { it.isFinite() } ?: 1f
+        val maxHeight = safeTrack.roundToInt().coerceAtLeast(1)
+        val rawHeight = safeTrack * safeFraction
+        return if (rawHeight.isFinite()) rawHeight.roundToInt().coerceIn(1, maxHeight) else 1
+    }
 
-    fun travelPx(): Float = (trackHeightPx - thumbHeightPx()).coerceAtLeast(0f)
+    fun travelPx(): Float = (trackHeightPx - thumbHeightPx()).takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
 
-    fun currentFraction(): Float = if (isDragging) dragFraction else scrollFraction
+    fun currentFraction(): Float = (if (isDragging) dragFraction else scrollFraction).takeIf { it.isFinite() } ?: 0f
 
     Box(
         modifier = modifier
@@ -1125,7 +1162,10 @@ private fun DraggableScrollbar(source: ScrollbarSource, modifier: Modifier = Mod
         Box(
             Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(0, (currentFraction() * travelPx()).roundToInt()) }
+                .offset {
+                    val rawOffset = currentFraction() * travelPx()
+                    IntOffset(0, if (rawOffset.isFinite()) rawOffset.roundToInt() else 0)
+                }
                 .layout { measurable, constraints ->
                     val placeable = measurable.measure(
                         Constraints.fixed(constraints.maxWidth, thumbHeightPx())
@@ -1143,10 +1183,13 @@ private fun DraggableScrollbar(source: ScrollbarSource, modifier: Modifier = Mod
                     ) { change, dragAmount ->
                         change.consume()
                         val travel = travelPx()
-                        if (travel <= 0f) return@detectDragGestures
-                        dragFraction = (dragFraction + dragAmount.y / travel).coerceIn(0f, 1f)
+                        if (!travel.isFinite() || travel <= 0f) return@detectDragGestures
+                        val nextFraction = dragFraction + dragAmount.y / travel
+                        if (!nextFraction.isFinite()) return@detectDragGestures
+                        dragFraction = nextFraction.coerceIn(0f, 1f)
                         val maxScroll = (source.totalItems - source.visibleCount).coerceAtLeast(1)
-                        val target = (dragFraction * maxScroll).roundToInt()
+                        val rawTarget = dragFraction * maxScroll
+                        val target = (if (rawTarget.isFinite()) rawTarget.roundToInt() else 0)
                             .coerceIn(0, (source.totalItems - 1).coerceAtLeast(0))
                         if (target != source.firstVisibleIndex) {
                             scope.launch { source.scrollTo(target) }
@@ -1428,8 +1471,17 @@ fun ContinueHeroCard(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (coverUri != null) {
+                val context = LocalContext.current
+                val coverRequest = remember(coverUri, context) {
+                    ImageRequest.Builder(context)
+                        .data(coverUri)
+                        .size(720)
+                        .precision(Precision.INEXACT)
+                        .crossfade(enable = false)
+                        .build()
+                }
                 AsyncImage(
-                    model = coverUri,
+                    model = coverRequest,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

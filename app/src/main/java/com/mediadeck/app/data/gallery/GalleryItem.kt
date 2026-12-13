@@ -1,12 +1,18 @@
 package com.mediadeck.app.data.gallery
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.mediadeck.app.util.media.MediaFolderIdentity
 
 @Entity(
     tableName = "gallery_items",
-    indices = [androidx.room.Index(value = ["uri"], unique = true)]
+    indices = [
+        Index(value = ["uri"], unique = true),
+        Index(value = ["folderUri"]),
+        Index(value = ["dateAdded"]),
+        Index(value = ["isFavorite"]),
+    ]
 )
 data class GalleryItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

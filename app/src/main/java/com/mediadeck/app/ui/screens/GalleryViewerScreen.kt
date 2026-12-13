@@ -274,9 +274,6 @@ fun GalleryViewerScreen(
         } catch (_: Exception) {
         }
     }
-    BackHandler {
-        onBack()
-    }
     var showUi by remember { mutableStateOf(value = true) }
     var isFitMode by remember(currentItem.id) { mutableStateOf(value = true) }
     var isMuted by remember { mutableStateOf(value = false) }
@@ -285,7 +282,13 @@ fun GalleryViewerScreen(
 
     LaunchedEffect(currentItem.id) { isPagerScrollEnabled = true }
 
-    BackHandler(enabled = showSidebarDetail) { showSidebarDetail = false }
+    BackHandler {
+        if (showSidebarDetail) {
+            showSidebarDetail = false
+        } else {
+            onBack()
+        }
+    }
     var albumNameInput by remember(currentItem.id) { mutableStateOf(currentItem.folderName) }
     var tagsInput by remember(currentItem.id) { mutableStateOf(currentItem.tags) }
     var uiActivityTick by remember { mutableIntStateOf(0) }

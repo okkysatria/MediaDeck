@@ -23,13 +23,19 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Duration.Companion.milliseconds
 
 class SmbContentProvider : ContentProvider() {
-    private lateinit var cache: SimpleDiskLruCache
-    private lateinit var repository: AppRepository
     private val scope = CoroutineScope(Dispatchers.IO)
+    private val cache: SimpleDiskLruCache by lazy {
+        val ctx = requireNotNull(context) { "ContentProvider context unavailable" }
+        SimpleDiskLruCache(ctx.cacheDir, "smb_files")
+    }
+    private val repository: AppRepository by lazy {
+        val ctx = requireNotNull(context) { "ContentProvider context unavailable" }
+        EntryPointAccessors.fromApplication(ctx.applicationContext, ProviderEntryPoint::class.java).appRepository()
+    }
     companion object {
         const val AUTHORITY = "com.mediadeck.app.smbprovider"
         private val isPruning = AtomicBoolean(false)
-        private val openFileSemaphore = kotlinx.coroutines.sync.Semaphore(16)
+        private val openFileSemaphore = kotlinx.coroutines.sync.Semaphore(3)
 
         internal fun buildCacheKey(uriString: String): String {
             return try {
@@ -46,13 +52,7 @@ class SmbContentProvider : ContentProvider() {
     interface ProviderEntryPoint {
         fun appRepository(): AppRepository
     }
-    override fun onCreate(): Boolean {
-        val context = context ?: return false
-        cache = SimpleDiskLruCache(context.cacheDir, "smb_files")
-        val entryPoint = EntryPointAccessors.fromApplication(context.applicationContext, ProviderEntryPoint::class.java)
-        repository = entryPoint.appRepository()
-        return true
-    }
+    override fun onCreate(): Boolean = context != null
     override fun query(uri: Uri, p: Array<out String>?, s: String?, sa: Array<out String>?, so: String?): Cursor? = null
     override fun getType(uri: Uri): String? {
         val path = uri.path?.lowercase() ?: ""

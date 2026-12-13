@@ -21,33 +21,35 @@ MediaDeck is an Android app for browsing and playing media stored in device fold
 ### Comics
 
 - Scan folders of images and CBZ/ZIP archives from local storage or SMB shares.
-- Read vertically, one page at a time, or in double-page spreads.
-- Save reading progress and navigate through pages.
+- Read vertically, one page at a time, or in double-page spreads with Page Curl, Slide, or Fade transitions and volume key navigation.
+- Track reading progress, favorites, read later, history, and filter by tags or folders.
 
 ### Gallery
 
-- Browse photos and videos in grid or list layouts and group items by folder.
-- Search, filter, and sort the scanned library.
-- View images full-screen with zoom and play videos.
-- Generate and cache thumbnails for faster browsing.
+- Browse photos and videos in grid, staggered grid, or list layouts and group items by folder.
+- Filter by media type (photos/videos), favorites, tags, search query, and sort/shuffle options.
+- View images full-screen with zoom gestures and play videos directly in the viewer.
+- Generate and cache downsampled `480px` thumbnails for smooth scrolling.
 
 ### Movies
 
-- Scan and play local or SMB-hosted videos, streaming network files on demand.
-- Resume playback and review playback history.
-- Select subtitles, use picture-in-picture, and control playback with gestures.
+- Browse flat lists or grouped folders and stream local or SMB-hosted videos on demand with AndroidX Media3.
+- Resume playback, adjust playback speed, load subtitles, use Picture-in-Picture (PiP), and control playback with gestures.
+- Extract video thumbnails with MPEG-TS middle-slice fallback and track permanent decode failures on disk so un-decodable files are not retried on every launch.
 
 ### SMB libraries
 
-- Configure a Samba host and connection details in Settings.
+- Configure a Samba host, port, timeouts, SMB1/SMB2/3 options, and credentials encrypted via Android Keystore (`AES/GCM`) in Settings.
 - Browse available shares and folders, then scan a selected location as Comics, Gallery, or Movies.
-- SMB media requires the server to be reachable on the network during scanning and playback.
+- Automatically detect offline SMB servers, hide offline network items when configured, and throttle concurrent SMB transfers cleanly.
 
-### Scanning and preferences
+### Scanning, navigation, and preferences
 
-- Run media scans and thumbnail generation in a foreground service with visible progress.
+- Run media scans and thumbnail generation in a foreground service with pause, resume, stop controls, and folder-level progress.
+- Switch tabs instantly with eager library state flows, initial loading indicators, `BackHandler`-backed folder/multi-select navigation, and `android:enableOnBackInvokedCallback="true"`.
+- Defer startup auto-scan and use lazy `ContentProvider` initialization (`SmbContentProvider`, `ZipContentProvider`) to keep cold startup responsive.
 - Choose English or Bahasa Indonesia, light/dark/system theme, and reader, gallery, and player preferences.
-- Store library metadata, settings, and reading or playback progress in a local Room database.
+- Store library metadata, settings, and progress in a local indexed Room database (`WAL` mode).
 
 ### Supported media
 
@@ -62,7 +64,7 @@ Video playback also depends on the codecs available on the Android device.
 ```text
 app/src/main/java/com/mediadeck/app/
 ├── MainActivity.kt                 Activity and app entry point
-├── MediaDeckApp.kt                 Application setup
+├── MediaDeckApp.kt                 Application setup and Coil ImageLoader cache
 ├── data/                           Room database, entities, DAOs, repository
 │   ├── comic/                      Comic data and DAO
 │   ├── gallery/                    Gallery data and DAO
@@ -91,13 +93,13 @@ Android resources and the manifest are under `app/src/main`. Local JVM/Robolectr
 ## Technology and requirements
 
 - Kotlin 2.4.21, Android Gradle Plugin 9.5.3, and Gradle Wrapper 9.9.3
-- Jetpack Compose with Material 3, Navigation Compose, Lifecycle ViewModel, and Kotlin Coroutines
-- Room 2.8.5 for library data and settings
-- Hilt 2.61 for dependency injection
-- Coil for image loading and thumbnails
-- AndroidX Media3 for video playback
+- Jetpack Compose (BOM 2026.09.00) with Material 3, Navigation Compose 2.10.2, Lifecycle 2.11.1, and Kotlin Coroutines 1.11.0
+- Room 2.8.5 (indexed schema + WAL mode) for library data and settings
+- Hilt 2.61 for dependency injection and AndroidX Security Crypto 1.1.0 + Android Keystore for encrypted SMB credentials
+- Coil 3.6.3 for downsampled image loading and disk/memory caching
+- AndroidX Media3 1.11.1 for video playback
 - jcifs-ng 3.0.5 for SMB access
-- Android SDK Platform 37; minimum Android version API 24 (Android 7.0)
+- Android SDK Platform 37 (`compileSdk = 37`, `targetSdk = 37`); minimum Android version API 24 (Android 7.0)
 - JDK 25 for the configured Gradle daemon; Java source and target compatibility are 17
 
 For local folders, the app uses Android's system folder picker and the user grants access to the selected location. Network access is needed for SMB browsing and streaming. Background scanning uses a foreground service and may show a notification.
@@ -129,8 +131,4 @@ Run instrumented tests on a connected Android device or emulator:
 ```
 
 On Windows, run `gradlew.bat :app:connectedDebugAndroidTest`.
-
-
-
-
 

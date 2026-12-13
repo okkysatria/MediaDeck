@@ -521,17 +521,18 @@ fun VideoPlayerScreen(
         }
     }
     BackHandler {
-        if (isLocked) {
-            showUnlockButton = true
-            return@BackHandler
+        when {
+            showPlayerMenu || showAudioDialog || showSubtitleDialog -> {
+                showPlayerMenu = false
+                showAudioDialog = false
+                showSubtitleDialog = false
+            }
+            isLocked -> showUnlockButton = true
+            else -> {
+                saveProgress()
+                onClose()
+            }
         }
-        saveProgress()
-        onClose()
-    }
-    BackHandler(enabled = showPlayerMenu || showAudioDialog || showSubtitleDialog) {
-        showPlayerMenu = false
-        showAudioDialog = false
-        showSubtitleDialog = false
     }
     Box(
         modifier = Modifier

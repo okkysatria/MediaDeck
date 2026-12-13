@@ -36,7 +36,7 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
     private val settingsMutex = Mutex()
     val appSettings = repository.appSettings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     private val _isSmbOnline = MutableStateFlow(value = true)
     val isSmbOnline: StateFlow<Boolean> = _isSmbOnline.asStateFlow()
     private val _currentBrowserPath = MutableStateFlow("")

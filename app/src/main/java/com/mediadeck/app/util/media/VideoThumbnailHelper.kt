@@ -42,6 +42,8 @@ object VideoThumbnailHelper {
     private const val EXPLORE_THUMB_DIMENSION = MAX_THUMB_DIMENSION
     const val THUMBNAIL_JPEG_QUALITY = 78
     private val entryLock = CacheEntryLock()
+    private val verifiedThumbnailSizes = ConcurrentHashMap<String, Long>()
+    private val failedThumbnailSignatures = ConcurrentHashMap<String, String>()
     private val thumbnailGenerationVersions = ConcurrentHashMap<String, MutableStateFlow<Long>>()
     private val thumbnailProcessingStates = ConcurrentHashMap<String, MutableStateFlow<Boolean>>()
     private val folderThumbnailProcessingStates = ConcurrentHashMap<String, MutableStateFlow<Boolean>>()
@@ -91,6 +93,53 @@ object VideoThumbnailHelper {
     }
     fun getCacheFilename(mediaId: Long, variant: String = "explore"): String =
         if (variant == "explore") "vthumb_v2_$mediaId.jpg" else "vthumb_v3_${variant}_$mediaId.jpg"
+    fun getFailureMarkerFilename(mediaId: Long, variant: String = "explore"): String =
+        "vthumb_fail_${variant}_$mediaId.flag"
+    private fun failedSignature(uriString: String): String = uriString.hashCode().toString()
+    fun hasPermanentThumbnailFailure(
+        context: Context,
+        mediaId: Long,
+        variant: String = "explore",
+        uriString: String,
+    ): Boolean {
+        if (mediaId <= 0L || uriString.isBlank()) return false
+        val cacheKey = "$variant:$mediaId"
+        val expected = failedSignature(uriString)
+        if (failedThumbnailSignatures[cacheKey] == expected) return true
+        val file = File(context.filesDir, "thumbnails/${getFailureMarkerFilename(mediaId, variant)}")
+        if (!file.isFile) return false
+        val stored = runCatching { file.readText().trim() }.getOrNull()
+        return if (stored == expected) {
+            failedThumbnailSignatures[cacheKey] = expected
+            true
+        } else {
+            failedThumbnailSignatures.remove(cacheKey)
+            file.delete()
+            false
+        }
+    }
+    fun markPermanentThumbnailFailure(
+        context: Context,
+        mediaId: Long,
+        variant: String = "explore",
+        uriString: String,
+    ) {
+        if (mediaId <= 0L || uriString.isBlank()) return
+        val cacheKey = "$variant:$mediaId"
+        val signature = failedSignature(uriString)
+        failedThumbnailSignatures[cacheKey] = signature
+        runCatching {
+            val file = File(getThumbnailFolder(context), getFailureMarkerFilename(mediaId, variant))
+            file.writeText(signature)
+        }
+    }
+    fun clearPermanentThumbnailFailure(context: Context, mediaId: Long, variant: String = "explore") {
+        if (mediaId <= 0L) return
+        failedThumbnailSignatures.remove("$variant:$mediaId")
+        runCatching {
+            File(context.filesDir, "thumbnails/${getFailureMarkerFilename(mediaId, variant)}").delete()
+        }
+    }
     fun getFolderCacheFilename(folderName: String): String {
         val hash = java.security.MessageDigest.getInstance("SHA-256")
             .digest(folderName.toByteArray(Charsets.UTF_8))
@@ -105,11 +154,20 @@ object VideoThumbnailHelper {
     fun hasCachedThumbnail(context: Context, mediaId: Long, variant: String = "explore"): Boolean {
         if (mediaId <= 0L) return false
         val file = File(context.filesDir, "thumbnails/${getCacheFilename(mediaId, variant)}")
-        if (!file.isFile || file.length() <= 0L) return false
+        if (!file.isFile) return false
+        val length = file.length()
+        if (length <= 0L) return false
+        val cacheKey = "$variant:$mediaId"
+        if (verifiedThumbnailSizes[cacheKey] == length) return true
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, options)
         val isValid = options.outWidth > 0 && options.outHeight > 0
-        if (!isValid) file.delete()
+        if (isValid) {
+            verifiedThumbnailSizes[cacheKey] = length
+        } else {
+            verifiedThumbnailSizes.remove(cacheKey)
+            file.delete()
+        }
         return isValid
     }
     fun hasCachedFolderThumbnail(context: Context, folderKey: String, legacyFolderName: String? = null): Boolean {
@@ -129,6 +187,8 @@ object VideoThumbnailHelper {
     }
     fun clearMemoryCache() {
         memoryCache.evictAll()
+        verifiedThumbnailSizes.clear()
+        failedThumbnailSignatures.clear()
     }
     fun createFolderMosaic(bitmaps: List<Bitmap>, dimension: Int = EXPLORE_THUMB_DIMENSION): Bitmap {
         val result = createBitmap(dimension, dimension)
@@ -244,6 +304,7 @@ object VideoThumbnailHelper {
                         if (isSmb) logSmbStage("compress+save", saveStartedAt)
                     }
                     if (saved) {
+                        clearPermanentThumbnailFailure(context, mediaId, variant)
                         memoryCache.put(cacheKey, generatedBmp)
                         notifyThumbnailReady(mediaId, variant)
                     } else {
@@ -395,10 +456,17 @@ object VideoThumbnailHelper {
                     MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
                     MAX_THUMB_DIMENSION,
                     MAX_THUMB_DIMENSION,
-                )
+                ) ?: sliceRetriever.getScaledFrameAtTime(
+                    0L,
+                    MediaMetadataRetriever.OPTION_NEXT_SYNC,
+                    MAX_THUMB_DIMENSION,
+                    MAX_THUMB_DIMENSION,
+                ) ?: sliceRetriever.getFrameAtTime(-1L)
             } else {
                 sliceRetriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     ?: sliceRetriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_PREVIOUS_SYNC)
+                    ?: sliceRetriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_NEXT_SYNC)
+                    ?: sliceRetriever.getFrameAtTime(-1L)
             }
             logSmbStage("decode TS middle slice frame", decodeStartedAt)
             bmp
@@ -508,12 +576,17 @@ object VideoThumbnailHelper {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
                 retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, MAX_THUMB_DIMENSION, MAX_THUMB_DIMENSION)
                     ?: retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, MAX_THUMB_DIMENSION, MAX_THUMB_DIMENSION)
+                    ?: retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_NEXT_SYNC, MAX_THUMB_DIMENSION, MAX_THUMB_DIMENSION)
+                    ?: retriever.getFrameAtTime(-1L)
             } else {
                 retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     ?: retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_NEXT_SYNC)
+                    ?: retriever.getFrameAtTime(-1L)
             }
         } catch (_: Exception) {
             retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(-1L)
         }
     }
     private fun calculateInSampleSize(width: Int, height: Int): Int {
