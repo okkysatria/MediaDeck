@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -72,7 +73,7 @@ class MovieViewModel @Inject constructor(
         _scrollToTopEvent.tryEmit(Unit)
     }
     val appSettings: StateFlow<AppSettings> = repository.appSettings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     private data class GalleryFilterStateNested(
         val search: String,
         val tab: String,
@@ -83,6 +84,8 @@ class MovieViewModel @Inject constructor(
     )
     private val _isSmbOnline = MutableStateFlow(value = true)
     val isSmbOnline = _isSmbOnline.asStateFlow()
+    private val _isMoviesLoaded = MutableStateFlow(value = false)
+    val isMoviesLoaded: StateFlow<Boolean> = _isMoviesLoaded.asStateFlow()
     private val offlineFilteredMovies: Flow<List<Movie>> = combine(
         repository.allMovies,
         repository.appSettings,
@@ -93,7 +96,7 @@ class MovieViewModel @Inject constructor(
         } else {
             items
         }
-    }.debounce(300.milliseconds)
+    }
     val filteredMovies: StateFlow<List<Movie>> = combine(
         offlineFilteredMovies,
         combine(
@@ -158,8 +161,9 @@ class MovieViewModel @Inject constructor(
         }
         list
     }
+        .onEach { _isMoviesLoaded.value = true }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val movieTagCounts: StateFlow<Map<String, Int>> = repository.allMovies
         .debounce(500.milliseconds)
         .map { items ->

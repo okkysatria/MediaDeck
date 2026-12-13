@@ -479,6 +479,17 @@ private fun InfoProgressCard(label: String, value: String) {
     }
 }
 
+/** Centered loading indicator shown while initial library data is being loaded. */
+@Composable
+fun MediaLoadingState(modifier: Modifier = Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(
+            color = DeckAccentBlue,
+            strokeWidth = 3.dp,
+        )
+    }
+}
+
 @Composable
 fun MediaEmptyState(
     title: String,

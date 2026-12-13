@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,6 +97,8 @@ class GalleryViewModel @Inject constructor(
         val (sort, shuffled, folder) = triple
         GalleryFilterState(search, tags, favorite, mediaType, sort, shuffled, folder)
     }
+    private val _isGalleryLoaded = MutableStateFlow(value = false)
+    val isGalleryLoaded: StateFlow<Boolean> = _isGalleryLoaded.asStateFlow()
     private val offlineFilteredGalleryItems: Flow<List<GalleryItem>> = combine(
         repository.allGalleryItems,
         repository.appSettings,
@@ -106,9 +109,9 @@ class GalleryViewModel @Inject constructor(
         } else {
             items
         }
-    }.debounce(300.milliseconds)
+    }
     val appSettings: StateFlow<AppSettings> = repository.appSettings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     val filteredGalleryItems: StateFlow<List<GalleryItem>> = combine(
         offlineFilteredGalleryItems,
         galleryFilterState,
@@ -162,8 +165,9 @@ class GalleryViewModel @Inject constructor(
         }
         list
     }
+        .onEach { _isGalleryLoaded.value = true }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val galleryTagCounts: StateFlow<Map<String, Int>> = repository.allGalleryItems
         .debounce(500.milliseconds)
         .map { items ->

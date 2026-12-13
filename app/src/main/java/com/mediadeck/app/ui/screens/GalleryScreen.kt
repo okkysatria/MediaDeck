@@ -122,6 +122,7 @@ import com.mediadeck.app.ui.components.FolderGroupCard
 import com.mediadeck.app.ui.components.FolderGroupListItem
 import com.mediadeck.app.ui.components.MediaDeckHeader
 import com.mediadeck.app.ui.components.MediaEmptyState
+import com.mediadeck.app.ui.components.MediaLoadingState
 import com.mediadeck.app.ui.components.MediaOptionsSideSheet
 import com.mediadeck.app.ui.components.MediaOverflowMenu
 import com.mediadeck.app.ui.components.MediaSelectionCountTitle
@@ -324,6 +325,7 @@ fun GalleryScreen(
 
 
     val items by viewModel.filteredGalleryItems.collectAsState()
+    val isGalleryLoaded by viewModel.isGalleryLoaded.collectAsState()
     val search by viewModel.gallerySearch.collectAsState()
     val settings by viewModel.appSettings.collectAsState()
     val isSmbOnline by viewModel.isSmbOnline.collectAsState()
@@ -663,7 +665,9 @@ fun GalleryScreen(
                 if (settings.hideOfflineSmb && !isSmbOnline && settings.galleryFolders.contains("smb://")) {
                     SmbOfflineBanner(onOpenSettings = onNavigateToScan)
                 }
-                if (items.isEmpty()) {
+                if (!isGalleryLoaded) {
+                    MediaLoadingState(modifier = Modifier.weight(1f).fillMaxWidth())
+                } else if (items.isEmpty()) {
                     val hasActiveFilter = search.isNotEmpty() || selectedTags.isNotEmpty() ||
                             selectedFolderName != null || isFavoriteFilterActive
                     MediaEmptyState(

@@ -4,6 +4,8 @@ import android.app.Activity
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -186,10 +188,34 @@ fun AppNavigationLayout(
                 navController = navController,
                 startDestination = Routes.COMICS,
                 modifier = Modifier.fillMaxSize(),
-                enterTransition = { fadeIn(tween(150)) },
-                exitTransition = { fadeOut(tween(100)) },
-                popEnterTransition = { fadeIn(tween(150)) },
-                popExitTransition = { fadeOut(tween(100)) },
+                enterTransition = {
+                    if ((initialState.destination.route in ROOT_TABS) && (targetState.destination.route in ROOT_TABS)) {
+                        EnterTransition.None
+                    } else {
+                        fadeIn(tween(150))
+                    }
+                },
+                exitTransition = {
+                    if ((initialState.destination.route in ROOT_TABS) && (targetState.destination.route in ROOT_TABS)) {
+                        ExitTransition.None
+                    } else {
+                        fadeOut(tween(100))
+                    }
+                },
+                popEnterTransition = {
+                    if ((initialState.destination.route in ROOT_TABS) && (targetState.destination.route in ROOT_TABS)) {
+                        EnterTransition.None
+                    } else {
+                        fadeIn(tween(150))
+                    }
+                },
+                popExitTransition = {
+                    if ((initialState.destination.route in ROOT_TABS) && (targetState.destination.route in ROOT_TABS)) {
+                        ExitTransition.None
+                    } else {
+                        fadeOut(tween(100))
+                    }
+                },
             ) {
                 composable(Routes.COMICS) {
                     ComicsScreen(

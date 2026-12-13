@@ -119,6 +119,7 @@ import com.mediadeck.app.ui.components.DeleteConfirmationDialog
 import com.mediadeck.app.ui.components.DraggableGridScrollbar
 import com.mediadeck.app.ui.components.MediaDeckHeader
 import com.mediadeck.app.ui.components.MediaEmptyState
+import com.mediadeck.app.ui.components.MediaLoadingState
 import com.mediadeck.app.ui.components.MediaOptionsSideSheet
 import com.mediadeck.app.ui.components.MediaOverflowMenu
 import com.mediadeck.app.ui.components.MediaSelectionCountTitle
@@ -168,6 +169,7 @@ fun ComicsScreen(
 ) {
     val context = LocalContext.current
     val comics by viewModel.filteredComics.collectAsState()
+    val isComicsLoaded by viewModel.isComicsLoaded.collectAsState()
     val tags by viewModel.comicAvailableTags.collectAsState()
     val selectedTags by viewModel.comicSelectedTagsFilter.collectAsState()
     val tagCounts by viewModel.comicTagCounts.collectAsState()
@@ -425,7 +427,9 @@ fun ComicsScreen(
                 if (settings.hideOfflineSmb && !isSmbOnline && settings.comicFolders.contains("smb://")) {
                     SmbOfflineBanner(onOpenSettings = onNavigateToScan)
                 }
-                if (comics.isEmpty()) {
+                if (!isComicsLoaded) {
+                    MediaLoadingState(modifier = Modifier.weight(1f).fillMaxWidth())
+                } else if (comics.isEmpty()) {
                     val hasActiveFilter = search.isNotEmpty() || selectedTags.isNotEmpty() || activeTab != "all"
                     MediaEmptyState(
                         title = t("No comics found", "Komik tidak ditemukan"),

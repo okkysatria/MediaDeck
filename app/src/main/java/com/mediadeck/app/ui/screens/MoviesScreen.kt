@@ -100,6 +100,7 @@ import com.mediadeck.app.ui.components.DraggableGridScrollbar
 import com.mediadeck.app.ui.components.FolderGroupCard
 import com.mediadeck.app.ui.components.FolderGroupListItem
 import com.mediadeck.app.ui.components.MediaEmptyState
+import com.mediadeck.app.ui.components.MediaLoadingState
 import com.mediadeck.app.ui.components.MediaOptionsSideSheet
 import com.mediadeck.app.ui.components.MediaOverflowMenu
 import com.mediadeck.app.ui.components.MediaSelectionCountTitle
@@ -133,6 +134,7 @@ fun MoviesScreen(
 ) {
     val context = LocalContext.current
     val movies by viewModel.filteredMovies.collectAsState()
+    val isMoviesLoaded by viewModel.isMoviesLoaded.collectAsState()
     val search by viewModel.movieSearch.collectAsState()
     val activeTab by viewModel.movieTabFilter.collectAsState()
     val sortOption by viewModel.movieSort.collectAsState()
@@ -442,7 +444,9 @@ fun MoviesScreen(
                 if (settings.hideOfflineSmb && !isSmbOnline && settings.movieFolders.contains("smb://")) {
                     SmbOfflineBanner(onOpenSettings = onNavigateToScan)
                 }
-                if (movies.isEmpty()) {
+                if (!isMoviesLoaded) {
+                    MediaLoadingState(modifier = Modifier.weight(1f).fillMaxWidth())
+                } else if (movies.isEmpty()) {
                     MediaEmptyState(
                         title = t("No videos found", "Video tidak ditemukan"),
                         modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),

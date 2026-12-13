@@ -68,6 +68,8 @@ class ComicViewModel @Inject constructor(
         val tags: Set<String>,
         val shuffled: List<Comic>?,
     )
+    private val _isComicsLoaded = MutableStateFlow(value = false)
+    val isComicsLoaded: StateFlow<Boolean> = _isComicsLoaded.asStateFlow()
     private val offlineFilteredComics: Flow<List<Comic>> = combine(
         repository.allComics,
         repository.appSettings.map { it.hideOfflineSmb },
@@ -78,7 +80,7 @@ class ComicViewModel @Inject constructor(
         } else {
             items
         }
-    }.debounce(300.milliseconds)
+    }
     val filteredComics: StateFlow<List<Comic>> = combine(
         offlineFilteredComics,
         combine(
@@ -135,8 +137,9 @@ class ComicViewModel @Inject constructor(
         }
         list
     }
+        .onEach { _isComicsLoaded.value = true }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val comicTagCounts: StateFlow<Map<String, Int>> = repository.allComics
         .debounce(500.milliseconds)
         .map { items ->
@@ -156,7 +159,7 @@ class ComicViewModel @Inject constructor(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     val appSettings: StateFlow<AppSettings> = repository.appSettings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     val comicAvailableTags: StateFlow<List<String>> = repository.allComics
         .debounce(500.milliseconds)
         .map { items ->
@@ -176,7 +179,7 @@ class ComicViewModel @Inject constructor(
                 .maxByOrNull { it.lastReadTime }
             lastRead ?: items.filter { it.isFavorite }.maxByOrNull { it.dateAdded } ?: items.maxByOrNull { it.dateAdded }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private val _activeComic = MutableStateFlow<Comic?>(null)
     val activeComic = _activeComic.asStateFlow()
     private val _activeComicPages = MutableStateFlow<List<ComicPage>>(emptyList())
