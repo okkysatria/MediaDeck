@@ -23,10 +23,15 @@ android {
   signingConfigs {
     create("release") {
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+      val kFile = file(keystorePath)
+      if (kFile.exists()) {
+        storeFile = kFile
+        storePassword = System.getenv("STORE_PASSWORD")
+        keyAlias = "upload"
+        keyPassword = System.getenv("KEY_PASSWORD")
+      } else {
+        initWith(getByName("debug"))
+      }
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
@@ -116,6 +121,18 @@ tasks.register<Copy>("copyDebugApkAsMediaDeck") {
   rename { "MediaDeck.apk" }
 }
 
+tasks.register<Copy>("copyReleaseApkAsMediaDeck") {
+  description = "Copies the release APK to the MediaDeck output folder."
+  dependsOn("packageRelease")
+  from(layout.buildDirectory.file("outputs/apk/release/app-release-unsigned.apk"), layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
+  into(layout.buildDirectory.dir("outputs/apk/MediaDeck"))
+  rename { "MediaDeck.apk" }
+}
+
 tasks.matching { it.name == "assembleDebug" }.configureEach {
   finalizedBy("copyDebugApkAsMediaDeck")
+}
+
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+  finalizedBy("copyReleaseApkAsMediaDeck")
 }
